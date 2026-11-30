@@ -20,7 +20,7 @@ for line in (ROOT / ".env").read_text().splitlines() if (ROOT / ".env").exists()
         os.environ.setdefault(k.strip(), v.strip())
 
 from haiphat_core import rules as R  # noqa: E402
-from chatbot.state import Session, lenh, tra_loi_khach  # noqa: E402
+from chatbot.state import Session, lenh, shop_tra_loi, tra_loi_khach  # noqa: E402
 
 DB = ROOT / "data" / "sessions.json"
 _lock = threading.Lock()
@@ -48,6 +48,7 @@ def _view(name: str, s: Session) -> dict:
     return {
         "khach": name,
         "cho": s.cho,
+        "can_nguoi": s.can_nguoi,
         "chot": s.chot,
         "da_xac_nhan": s.da_xac_nhan,
         "da_gui_sheet": s.da_gui_sheet,
@@ -65,7 +66,8 @@ def _view(name: str, s: Session) -> dict:
 class Msg(BaseModel):
     khach: str
     text: str
-    role: str = "khach"  # khach | lenh
+    role: str = "khach"  # khach | lenh | shop
+    day: bool = False    # role=shop: lưu câu trả lời vào kho "bot đã học"
 
 
 @app.get("/")
@@ -75,7 +77,7 @@ def index():
 
 @app.get("/api/sessions")
 def sessions():
-    return [{"khach": k, "chot": s.chot, "da_xac_nhan": s.da_xac_nhan, "da_gui_sheet": s.da_gui_sheet,
+    return [{"khach": k, "can_nguoi": bool(s.can_nguoi), "chot": s.chot, "da_xac_nhan": s.da_xac_nhan, "da_gui_sheet": s.da_gui_sheet,
              "n": len(s.log)} for k, s in reversed(SESSIONS.items())]
 
 
@@ -94,7 +96,12 @@ def msg(m: Msg):
         raise HTTPException(400, "Thiếu tên khách hoặc nội dung")
     with _lock:
         s = SESSIONS.setdefault(name, Session())
-        replies = lenh(s, m.text) if m.role == "lenh" else tra_loi_khach(s, m.text)
+        if m.role == "lenh":
+            replies = lenh(s, m.text)
+        elif m.role == "shop":
+            replies = shop_tra_loi(s, m.text, m.day, name)
+        else:
+            replies = tra_loi_khach(s, m.text)
         SESSIONS[name] = SESSIONS.pop(name)  # đưa lên đầu danh sách
         _save()
         return {"replies": replies, **_view(name, s)}

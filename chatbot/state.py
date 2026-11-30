@@ -28,6 +28,7 @@ class Session:
     tmp_cao: float | None = None
     tmp_loai: str | None = None         # loại bạt khách nói trước khi có kích thước
     mo_ho: bool = False                 # khách nói "bạt trong" chưa rõ
+    can_nguoi: str | None = None        # tin khách đang chờ người thật trả lời
     log: list[dict] = field(default_factory=list)
 
     # ---- lưu / đọc ----
@@ -58,16 +59,37 @@ def _xu_ly(s: Session, text: str) -> list[str]:
     ex = extract(text)
     raw = text.strip()
 
+    # 1) Câu hỏi bot không có câu trả lời chính thức → dừng, hỏi người (không bịa, không đi tiếp)
+    if ex.la_cau_hoi and not ex.faq and (len(ex.tu_la) >= 2 or not _co_tin_hieu(ex)):
+        return _hoi_nguoi(s, raw, "khách hỏi câu bot chưa có câu trả lời chính thức")
+
     if s.da_xac_nhan:
         faq = [T.FAQ[k] for k in ex.faq]
         if ex.sizes or ex.loai or ex.phu_kien is not None:
             return faq + [T.GOI_HOTLINE]  # đổi sau khi đã xác nhận → hotline (MỤC 25)
+        if not faq and not ex.xa_giao and not _co_tin_hieu(ex):
+            return _hoi_nguoi(s, raw, "khách nhắn sau khi đã lên đơn, bot không hiểu ý")
         return faq or [T.DA_LEN_DON]
 
+    cho_truoc = s.cho
+    truoc = _snapshot(s, ex)
     _dien_theo_ngu_canh(s, ex, raw)
+    hieu_theo_ngu_canh = _snapshot(s, ex) != truoc
+
+    # 2) Tin không phải câu hỏi nhưng bot không hiểu gì (phàn nàn, kể chuyện…) → hỏi người
+    if not _co_tin_hieu(ex) and not hieu_theo_ngu_canh:
+        if ex.xa_giao:
+            return [T.XA_GIAO]
+        return _hoi_nguoi(s, raw, "bot không hiểu tin này")
+
     _ap_dung(s, ex)
 
     out: list[str] = []
+    # 3) Hiểu được phần chính nhưng còn nhiều chữ lạ → vẫn soạn, kèm cảnh báo để người đọc lại
+    tra_loi_tu_do = hieu_theo_ngu_canh and cho_truoc in ("ten", "dia_chi", "ghi_chu")
+    if len(ex.tu_la) >= 3 and not tra_loi_tu_do:
+        out.append(f"{T.KIEM_TRA} — tin có phần bot chưa hiểu ({', '.join(ex.tu_la[:6])}). "
+                   f"Đọc lại tin khách trước khi gửi.")
     if ex.mau_khong_co:
         out.append("Dạ bên em chỉ có 2 loại: bạt xám và bạt trong suốt caro thôi ạ.")
     for k in ex.faq:
@@ -76,6 +98,41 @@ def _xu_ly(s: Session, text: str) -> list[str]:
         out.append(T.FAQ[k])
     out += _buoc_tiep(s, ex, co_faq=bool(out))
     return _dedup(out)
+
+
+def _co_tin_hieu(ex: Extracted) -> bool:
+    """Tin có ít nhất một thông tin bot hiểu chắc chắn."""
+    return bool(ex.sizes or ex.ngang is not None or ex.cao is not None or ex.loai or ex.loai_mo_ho
+                or ex.mau_khong_co or ex.faq or ex.hoi_gia or ex.sdt or ex.dia_chi or ex.chot or ex.co_anh
+                or ex.phu_kien is not None or ex.khong_bat or ex.chia is not None or ex.so_tam)
+
+
+def _snapshot(s: Session, ex: Extracted) -> str:
+    return json.dumps([asdict(s.order), asdict(ex)], sort_keys=True, ensure_ascii=False, default=str)
+
+
+def _hoi_nguoi(s: Session, raw: str, ly_do: str) -> list[str]:
+    """Dừng lại: không trả lời thay, không đi tiếp quy trình. Đưa câu giữ khách để người kịp trả lời."""
+    s.can_nguoi = raw
+    return [f"{T.CAN_NGUOI} — {ly_do}.\nKhách: “{raw}”\n→ Bạn trả lời khách, rồi dán câu trả lời vào ô và bấm "
+            f"“Shop trả lời” (tick “Dạy bot” để lần sau bot gợi ý).", T.GIU_KHACH]
+
+
+def shop_tra_loi(s: Session, text: str, day: bool = False, khach: str = "") -> list[str]:
+    """Nhân viên trả lời câu khó. day=True → lưu vào kho câu đã học (dùng cho RAG)."""
+    from . import knowledge
+    s.log.append({"role": "shop", "text": text})
+    q = s.can_nguoi
+    s.can_nguoi = None
+    if day and q:
+        knowledge.add(q, text, khach)
+        out = [f"✅ Đã dạy bot: “{q[:60]}” → câu trả lời của bạn."]
+    elif day:
+        out = ["Không có câu hỏi nào đang chờ — chưa lưu."]
+    else:
+        out = []
+    s.log.append({"role": "bot", "text": out})
+    return out
 
 
 def _dedup(msgs: list[str]) -> list[str]:

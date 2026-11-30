@@ -7,11 +7,11 @@
 <style>
 :root{
   --bg:#f5f6f8;--panel:#fff;--line:#e3e6eb;--text:#1d2330;--muted:#6b7385;
-  --accent:#1f6feb;--accent-soft:#e8f0fe;--khach:#eef0f3;--ok:#1a7f37;--warn:#b35900;--fixed:#fff8e6;--fixed-line:#f0d9a0;
+  --accent:#1f6feb;--accent-soft:#e8f0fe;--khach:#eef0f3;--ok:#1a7f37;--warn:#b35900;--fixed:#fff8e6;--fixed-line:#f0d9a0;--alert:#cf222e;--alert-bg:#ffebe9;--shop:#e6f4ea;
 }
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
   --bg:#14161a;--panel:#1c1f25;--line:#2c313a;--text:#e6e8ec;--muted:#9aa2b1;
-  --accent:#5b9dff;--accent-soft:#1e2a3d;--khach:#262a32;--ok:#4cc26a;--warn:#f0a040;--fixed:#2e2716;--fixed-line:#5a4a20;}}
+  --accent:#5b9dff;--accent-soft:#1e2a3d;--khach:#262a32;--ok:#4cc26a;--warn:#f0a040;--fixed:#2e2716;--fixed-line:#5a4a20;--alert:#ff7b72;--alert-bg:#3a1d1d;--shop:#1d3324;}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 .app{display:grid;grid-template-columns:240px 1fr 300px;height:100vh}
@@ -39,6 +39,13 @@ button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
 .bot{align-self:flex-end;display:flex;flex-direction:column;gap:6px;max-width:78%;align-items:flex-end}
 .b{background:var(--accent-soft);border-radius:12px;padding:8px 12px;white-space:pre-wrap;position:relative;width:100%}
 .b.fixed{background:var(--fixed);border:1px dashed var(--fixed-line)}
+.b.alert{background:var(--alert-bg);border:1px solid var(--alert);color:var(--text)}
+.b.alert .t{padding-right:0}
+.s{align-self:flex-end;background:var(--shop);border-radius:12px;padding:8px 12px;max-width:70%;white-space:pre-wrap}
+.s::before{content:"Shop: ";color:var(--muted);font-size:12px}
+.tag.alert{color:var(--alert);border-color:var(--alert)}
+.compose.waiting{box-shadow:inset 0 3px 0 var(--alert)}
+label.day{display:flex;gap:5px;align-items:center;font-size:13px;color:var(--muted);cursor:pointer}
 .b .cp{position:absolute;top:6px;right:6px;font-size:11px;padding:2px 7px;opacity:.75}
 .b .t{padding-right:56px}
 .compose{border-top:1px solid var(--line);background:var(--panel);padding:12px 18px;display:flex;flex-direction:column;gap:8px}
@@ -66,10 +73,12 @@ pre{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:
   <section class="main">
     <div class="head"><b id="title">Chọn hoặc thêm khách</b><span id="status" class="tag"></span></div>
     <div class="chat" id="chat"><div class="empty">Thêm tên khách bên trái, rồi dán tin khách nhắn vào ô bên dưới. Bot soạn sẵn câu trả lời — bấm <b>Copy</b> để gửi qua Messenger.</div></div>
-    <div class="compose">
+    <div class="compose" id="compose">
       <textarea id="text" placeholder="Dán tin khách nhắn… (Enter = gửi, Shift+Enter = xuống dòng)"></textarea>
       <div class="row">
         <button class="primary" id="sendK">Tin khách ↵</button>
+        <button id="sendS" title="Ghi lại câu bạn đã tự trả lời khách">Shop trả lời</button>
+        <label class="day" title="Lưu cặp câu hỏi – câu trả lời để lần sau bot gợi ý"><input type="checkbox" id="day" checked style="width:auto"> Dạy bot</label>
         <button id="sendL" title="Gửi ô trên như lệnh nội bộ">Lệnh</button>
         <button data-k="<ANH>">📷 Khách gửi ảnh</button>
         <span class="hint">Lệnh nhanh:</span>
@@ -87,6 +96,7 @@ const $ = (id) => document.getElementById(id);
 let cur = null;
 try { cur = localStorage.getItem("cur"); } catch (e) {}
 
+const ALERT_PREFIX = ["⚠️"];
 const FIXED_PREFIX = ["do ống khó vận chuyển", "Em gửi video hướng dẫn", "Lưu ý: Tấm bạt chỉ may"];
 const money = (n) => (n || 0).toLocaleString("vi-VN") + " đ";
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
@@ -100,7 +110,7 @@ async function api(path, opt) {
 async function loadList() {
   const rows = await api("/api/sessions");
   $("list").innerHTML = rows.map((r) => {
-    const tag = r.da_gui_sheet ? '<span class="tag ok">đã lên sheet</span>' : r.da_xac_nhan ? '<span class="tag ok">đã xác nhận</span>'
+    const tag = r.can_nguoi ? '<span class="tag alert">cần người</span>' : r.da_gui_sheet ? '<span class="tag ok">đã lên sheet</span>' : r.da_xac_nhan ? '<span class="tag ok">đã xác nhận</span>'
       : r.chot ? '<span class="tag warn">đang chốt</span>' : "";
     return `<div class="item ${r.khach === cur ? "on" : ""}" data-n="${esc(r.khach)}"><span>${esc(r.khach)}</span>${tag}</div>`;
   }).join("");
@@ -123,7 +133,10 @@ function render(v) {
   else chat.innerHTML = v.log.map((m) => {
     if (m.role === "khach") return `<div class="k">${esc(m.text)}</div>`;
     if (m.role === "lenh") return `<div class="cmd">lệnh: ${esc(m.text)}</div>`;
+    if (m.role === "shop") return `<div class="s">${esc(m.text)}</div>`;
     return `<div class="bot">${m.text.map((t) => {
+      if (ALERT_PREFIX.some((p) => t.startsWith(p)) || t.startsWith("✅"))
+        return `<div class="b alert"><div class="t">${esc(t)}</div></div>`;  // ghi chú nội bộ — không copy gửi khách
       const fixed = FIXED_PREFIX.some((p) => t.startsWith(p));
       return `<div class="b ${fixed ? "fixed" : ""}"><button class="cp">Copy</button><div class="t">${esc(t)}</div></div>`;
     }).join("")}</div>`;
@@ -136,6 +149,10 @@ function render(v) {
   const st = $("status");
   st.className = "tag"; st.textContent = "";
   if (v.cho) { st.textContent = "đang chờ: " + v.cho.replace("_", " "); st.className = "tag warn"; }
+  if (v.can_nguoi) { st.textContent = "⚠️ cần người trả lời"; st.className = "tag alert"; }
+  $("compose").classList.toggle("waiting", !!v.can_nguoi);
+  $("text").placeholder = v.can_nguoi ? "Bạn tự trả lời khách, rồi dán câu trả lời vào đây và bấm “Shop trả lời”…"
+    : "Dán tin khách nhắn… (Enter = gửi, Shift+Enter = xuống dòng)";
   if (v.da_xac_nhan) { st.textContent = v.da_gui_sheet ? "đã lên sheet" : "đã xác nhận — bấm Gửi sheet"; st.className = "tag ok"; }
   renderInfo(v.don);
 }
@@ -166,13 +183,14 @@ async function send(role, text) {
   if (!cur) { alert("Chọn hoặc thêm khách trước"); return; }
   if (!text) return;
   const v = await api("/api/msg", { method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ khach: cur, text, role }) });
-  if (role === "khach" || !arguments[1]) $("text").value = "";
+    body: JSON.stringify({ khach: cur, text, role, day: $("day").checked }) });
+  if (arguments.length < 2) $("text").value = "";
   render(v); loadList();
 }
 
 $("sendK").onclick = () => send("khach");
 $("sendL").onclick = () => send("lenh");
+$("sendS").onclick = () => send("shop");
 $("text").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send("khach"); } });
 document.querySelectorAll("[data-l]").forEach((b) => b.onclick = () => send("lenh", b.dataset.l));
 document.querySelectorAll("[data-k]").forEach((b) => b.onclick = () => send("khach", b.dataset.k));

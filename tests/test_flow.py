@@ -109,3 +109,41 @@ def test_extract_bien_the_thuc_te():
     assert "phu_kien" in extract("có tay quay không anh ơi").faq
     assert "chia_bo" in extract("Ủa e thấy tách đôi 3m3 là sao shop").faq
     assert "ong" in extract("Mình lấy thanh trên phi 60 và thanh dưới phi 21 nhé").faq
+
+
+# ---------- gặp câu khó → dừng lại hỏi người thật, không bịa ----------
+def _hoi_nguoi(out):
+    return out[0].startswith(T.CAN_NGUOI) and out[1] == T.GIU_KHACH
+
+
+def test_cau_kho_thi_hoi_nguoi_va_khong_di_tiep():
+    s, outs = run("bạt xám 4x2", "Nhất trí cho xem hàng ưng thì lấy ko ưng trả lại có đc ko?")
+    assert _hoi_nguoi(outs[1])
+    assert not s.chot                       # "nhất trí" trong câu hỏi không được coi là chốt
+    assert s.can_nguoi.startswith("Nhất trí")
+    for msg in ["có xuất hóa đơn VAT không", "Thế bán mỗi bạt thôi à?",
+                "bộ này chịu tải ngang 4m ko dc dai ko anh", "Nha minh cũng xai bát dc 2 mùa mưa nó rã hết"]:
+        s, outs = run(msg)
+        assert _hoi_nguoi(outs[0]), msg
+        assert not s.order.tams, msg       # không lấy "ngang 4m" trong câu hỏi về chịu tải
+
+
+def test_cau_binh_thuong_khong_chuyen_nguoi():
+    for msg in ["Giá bao nhiêu", "bạt xám ngang 4 cao 2", "bao lâu thì nhận được hàng", "4*4",
+                "Tư vấn bạt cuốn che nắng mưa", "bạt xám được không?"]:
+        s, outs = run(msg)
+        assert not outs[0][0].startswith(T.CAN_NGUOI), msg
+    s, outs = run("Để tôi xem đã.")
+    assert outs[0] == [T.XA_GIAO]
+
+
+def test_shop_tra_loi_va_day_bot(tmp_path, monkeypatch):
+    from chatbot import knowledge
+    from chatbot.state import shop_tra_loi
+    monkeypatch.setattr(knowledge, "FILE", tmp_path / "learned.jsonl")
+    s, outs = run("có xuất hóa đơn VAT không")
+    out = shop_tra_loi(s, "Dạ bên em chưa xuất được hóa đơn VAT ạ", day=True, khach="A")
+    assert out[0].startswith("✅") and s.can_nguoi is None
+    assert knowledge.all_items()[0]["q"] == "có xuất hóa đơn VAT không"
+    # sau khi người trả lời, hội thoại chạy tiếp bình thường
+    assert "560.000 đồng" in tra_loi_khach(s, "bạt xám 4x4")[0]

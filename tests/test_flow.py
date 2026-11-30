@@ -1,0 +1,111 @@
+"""Mô phỏng hội thoại — dựa trên các câu khách thật gõ."""
+from haiphat_core import templates as T
+from haiphat_core.extractor import extract
+from chatbot.state import Session, lenh, tra_loi_khach
+
+
+def run(*msgs):
+    s = Session()
+    outs = [tra_loi_khach(s, m) for m in msgs]
+    return s, outs
+
+
+def test_extract_kieu_khach_go():
+    assert extract("4*4").sizes[0][:2] == (4, 4)
+    assert extract("Kích thước 2,5x2,5").sizes[0][:2] == (2.5, 2.5)
+    assert extract("ngang 3m5 cao 2m").sizes[0][:2] == (3.5, 2)
+    assert extract("bat xam ngang 4 cao 3").sizes[0] == (4, 3, "bạt xám")
+    assert extract("cao 3 ngang 5").sizes[0][:2] == (5, 3)
+    ex = extract("Cho tôi 1 bộ màu gỗ gửi về số nhà 12 ngach 5 ngõ 34 tk 2 tt Tân Lạc huyện Tân Lạc "
+                 "tỉnh Hòa Bình. Số đt 0900000001.")
+    assert ex.sdt == "0900000001"
+    assert ex.dia_chi.startswith("số nhà 12") and "0900000001" not in ex.dia_chi
+    assert ex.mau_khong_co
+
+
+def test_hoi_gia_roi_kich_thuoc_roi_loai():
+    s, outs = run("Giá bao nhiêu", "4*4", "bạt xám")
+    assert outs[0] == [T.GIOI_THIEU_GIA]
+    assert outs[1] == [T.HOI_LOAI]                       # chưa chọn loại → không tính tiền
+    assert "800.000 đồng" in outs[2][0] and outs[2][1:] == [T.TIN_1, T.TIN_2, T.LUU_Y_KY_THUAT]
+
+
+def test_tron_quy_trinh_chot_don():
+    s, outs = run("bạt xám ngang 4 cao 2", "ok chốt", "Nguyễn Văn A", "0900000002",
+                  "xóm 2 xã An Bình huyện Phú Giáo Bình Dương", "không")
+    assert outs[1] == [T.HOI_TEN]
+    assert outs[2] == [T.HOI_SDT]
+    assert outs[3] == [T.HOI_DIA_CHI]
+    assert outs[4] == [T.HOI_GHI_CHU]
+    xn = outs[5]
+    assert xn[0].startswith("Tổng đơn:") and "Tổng: 520.000 đồng" in xn[0]
+    assert "Ghi chú" not in xn[0] and T.LUU_Y_KY_THUAT in xn[0]
+    assert xn[1:] == [T.TIN_1, T.TIN_2]
+    assert s.order.ghi_chu == ""
+
+
+def test_dia_chi_va_sdt_chung_mot_tin():
+    s, outs = run("bat xam 2,5x2,5", "Cho tôi 1 bộ gửi về số nhà 12 ngõ 34 thị trấn Tân Lạc tỉnh Hòa Bình. "
+                  "Số đt 0900000001.", "Trần Văn B", "làm khuy xung quanh cho mình nhé")
+    assert s.order.sdt == "0900000001"
+    assert outs[1] == [T.HOI_TEN]
+    assert outs[2] == [T.HOI_GHI_CHU]
+    assert "Ghi chú: Bạt xám - làm khuy xung quanh cho mình nhé" in outs[3][0]
+
+
+def test_ngang_lon_hoi_chia_khi_chot():
+    s, outs = run("bạt trong suốt caro ngang 10 cao 4", "lấy luôn", "không chia")
+    assert "1.880.000 đồng" in outs[0][0]
+    assert outs[1][0].startswith("Dạ tấm ngang 10m")
+    assert outs[2] == [T.bao_gia(s.order)[0], T.TIN_1, T.TIN_2, T.LUU_Y_KY_THUAT, T.HOI_TEN] or \
+        "1.640.000 đồng" in outs[2][0]
+
+
+def test_chi_mua_phu_kien():
+    s, outs = run("chỉ lấy 3 bộ phụ kiện thôi")
+    assert "720.000 đồng" in outs[0][0]
+    assert T.HOI_LOAI not in outs[0]
+
+
+def test_faq_khong_reset():
+    s, outs = run("bạt xám 4x2", "bao lâu thì nhận được hàng")
+    assert outs[1] == [T.FAQ["giao_hang"], T.CHOT]
+    assert s.order.tams[0].ngang == 4
+
+
+def test_bat_trong_mo_ho():
+    s, outs = run("lấy bạt trong 3x2", "đúng rồi")
+    assert outs[0] == [T.HOI_XAC_NHAN_CARO]
+    assert "bạt trong suốt caro" in outs[1][0]
+
+
+def test_lenh():
+    s, _ = run("bạt xám ngang 10 cao 4")
+    assert lenh(s, "bl") == [T.BL]
+    assert "8000g" in lenh(s, "kl")[0]
+    assert "3200g" in lenh(s, "kl 4x2 1 bộ pk")[0]
+    assert "còn thiếu" in lenh(s, "gửi sheet")[0]
+
+
+def test_extract_bien_the_thuc_te():
+    cases = {
+        "Ngang 3.1 m chào 1.3 m": (3.1, 1.3),
+        "Ngan 7m cao 2m": (7, 2),
+        "ngang 3,5 m, dài 2 m": (3.5, 2),
+        "9m ngang dọc xuống 1m6 bn shop": (9, 1.6),
+        "2,8mx2,6m giá bao nhiêu": (2.8, 2.6),
+        "4+4 ak": (4, 4),
+        "2m3m 1 tâm bao nhiêu em": (2, 3),
+        "4 5": (4, 5),
+        "Ngag 4 dai 5": (4, 5),
+        "5 m ngang\n4 m cao": (5, 4),
+        "ngang 2m2 doc 1m8 bn": (2.2, 1.8),
+        "Bạt giống vậy ngang 3 dài 5,5m mua về lắp xài ngay già bn": (3, 5.5),
+    }
+    for text, want in cases.items():
+        ex = extract(text)
+        assert ex.sizes and ex.sizes[0][:2] == want, (text, ex.sizes)
+    assert extract("Dài 3m6. Rộng 2m1. A cần 3 tấm như vậy. Giá sao e").so_tam == 3
+    assert "phu_kien" in extract("có tay quay không anh ơi").faq
+    assert "chia_bo" in extract("Ủa e thấy tách đôi 3m3 là sao shop").faq
+    assert "ong" in extract("Mình lấy thanh trên phi 60 và thanh dưới phi 21 nhé").faq

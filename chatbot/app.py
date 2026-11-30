@@ -1,0 +1,108 @@
+"""Trợ lý chốt đơn Hải Phát — giao diện web dán tin khách → câu trả lời soạn sẵn.
+
+    .venv/bin/uvicorn chatbot.app:app --port 8000      → http://localhost:8000
+"""
+from __future__ import annotations
+
+import json
+import os
+import threading
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from pydantic import BaseModel
+
+ROOT = Path(__file__).resolve().parent.parent
+for line in (ROOT / ".env").read_text().splitlines() if (ROOT / ".env").exists() else []:
+    if "=" in line and not line.lstrip().startswith("#"):
+        k, v = line.split("=", 1)
+        os.environ.setdefault(k.strip(), v.strip())
+
+from haiphat_core import rules as R  # noqa: E402
+from chatbot.state import Session, lenh, tra_loi_khach  # noqa: E402
+
+DB = ROOT / "data" / "sessions.json"
+_lock = threading.Lock()
+app = FastAPI(title="Trợ lý chốt đơn Hải Phát")
+
+
+def _load() -> dict[str, Session]:
+    if not DB.exists():
+        return {}
+    return {k: Session.from_dict(v) for k, v in json.loads(DB.read_text()).items()}
+
+
+SESSIONS = _load()
+
+
+def _save() -> None:
+    DB.parent.mkdir(exist_ok=True)
+    tmp = DB.with_suffix(".tmp")
+    tmp.write_text(json.dumps({k: s.to_dict() for k, s in SESSIONS.items()}, ensure_ascii=False))
+    tmp.replace(DB)
+
+
+def _view(name: str, s: Session) -> dict:
+    o = s.order
+    return {
+        "khach": name,
+        "cho": s.cho,
+        "chot": s.chot,
+        "da_xac_nhan": s.da_xac_nhan,
+        "da_gui_sheet": s.da_gui_sheet,
+        "log": s.log,
+        "don": {
+            "tams": [{"loai": t.loai, "ngang": t.ngang, "cao": t.cao, "qty": t.qty, "chia": t.chia, "lon": t.lon}
+                     for t in o.tams],
+            "mua_bat": o.mua_bat,
+            "payload": R.payload(o),
+            "thieu": R.thieu_de_gui_sheet(o),
+        },
+    }
+
+
+class Msg(BaseModel):
+    khach: str
+    text: str
+    role: str = "khach"  # khach | lenh
+
+
+@app.get("/")
+def index():
+    return FileResponse(ROOT / "chatbot" / "web" / "index.html")
+
+
+@app.get("/api/sessions")
+def sessions():
+    return [{"khach": k, "chot": s.chot, "da_xac_nhan": s.da_xac_nhan, "da_gui_sheet": s.da_gui_sheet,
+             "n": len(s.log)} for k, s in reversed(SESSIONS.items())]
+
+
+@app.get("/api/session/{khach}")
+def session(khach: str):
+    s = SESSIONS.get(khach)
+    if not s:
+        raise HTTPException(404)
+    return _view(khach, s)
+
+
+@app.post("/api/msg")
+def msg(m: Msg):
+    name = m.khach.strip()
+    if not name or not m.text.strip():
+        raise HTTPException(400, "Thiếu tên khách hoặc nội dung")
+    with _lock:
+        s = SESSIONS.setdefault(name, Session())
+        replies = lenh(s, m.text) if m.role == "lenh" else tra_loi_khach(s, m.text)
+        SESSIONS[name] = SESSIONS.pop(name)  # đưa lên đầu danh sách
+        _save()
+        return {"replies": replies, **_view(name, s)}
+
+
+@app.delete("/api/session/{khach}")
+def delete(khach: str):
+    with _lock:
+        SESSIONS.pop(khach, None)
+        _save()
+    return {"ok": True}

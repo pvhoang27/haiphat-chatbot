@@ -1,0 +1,33 @@
+# ===== BÍ MẬT — không bao giờ đẩy lên =====
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*token*
+*secret*
+*credential*
+pages.json
+
+# ===== Lõi nghiệp vụ (giá, quy tắc, tin cố định) — chỉ trên máy =====
+haiphat_core
+
+# ===== Dữ liệu khách / hội thoại / phiên chat — chỉ trên máy =====
+data/*
+!data/*.py
+*.jsonl
+*.csv
+*.xlsx
+*.db
+*.sqlite*
+*.log
+tests/real_messages*
+models/
+checkpoints/
+outputs/
+
+# ===== Python =====
+.venv/
+__pycache__/
+*.egg-info/
+.pytest_cache/

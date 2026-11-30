@@ -1,0 +1,23 @@
+[project]
+name = "haiphat-chatbot"
+version = "0.1.0"
+description = "Chatbot hỗ trợ sale xưởng bạt Hải Phát"
+requires-python = ">=3.11"
+dependencies = ["requests", "fastapi", "uvicorn", "pydantic"]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["chatbot"]  # haiphat_core: symlink tới ../haiphat-core (không nằm trong repo)
+
+[tool.setuptools.package-data]
+chatbot = ["web/*.html"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

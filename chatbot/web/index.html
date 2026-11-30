@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trợ lý chốt đơn</title>
+<style>
+:root{
+  --bg:#f5f6f8;--panel:#fff;--line:#e3e6eb;--text:#1d2330;--muted:#6b7385;
+  --accent:#1f6feb;--accent-soft:#e8f0fe;--khach:#eef0f3;--ok:#1a7f37;--warn:#b35900;--fixed:#fff8e6;--fixed-line:#f0d9a0;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#14161a;--panel:#1c1f25;--line:#2c313a;--text:#e6e8ec;--muted:#9aa2b1;
+  --accent:#5b9dff;--accent-soft:#1e2a3d;--khach:#262a32;--ok:#4cc26a;--warn:#f0a040;--fixed:#2e2716;--fixed-line:#5a4a20;}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.app{display:grid;grid-template-columns:240px 1fr 300px;height:100vh}
+aside,section{min-height:0}
+.side{border-right:1px solid var(--line);background:var(--panel);display:flex;flex-direction:column}
+.side h1{font-size:15px;margin:0;padding:14px 14px 10px}
+.newk{display:flex;gap:6px;padding:0 12px 10px}
+input,textarea{font:inherit;color:var(--text);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;width:100%}
+textarea{resize:vertical;min-height:64px}
+button{font:inherit;border:1px solid var(--line);background:var(--panel);color:var(--text);border-radius:8px;padding:7px 11px;cursor:pointer;white-space:nowrap}
+button:hover{border-color:var(--accent)}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.list{overflow:auto;flex:1}
+.item{padding:9px 14px;border-top:1px solid var(--line);cursor:pointer;display:flex;justify-content:space-between;gap:6px}
+.item.on{background:var(--accent-soft)}
+.tag{font-size:11px;border-radius:99px;padding:1px 7px;border:1px solid var(--line);color:var(--muted)}
+.tag.ok{color:var(--ok);border-color:var(--ok)} .tag.warn{color:var(--warn);border-color:var(--warn)}
+.main{display:flex;flex-direction:column}
+.head{padding:12px 18px;border-bottom:1px solid var(--line);background:var(--panel);display:flex;align-items:center;gap:10px}
+.head b{font-size:15px}
+.chat{flex:1;overflow:auto;padding:18px;display:flex;flex-direction:column;gap:10px}
+.empty{color:var(--muted);margin:auto;text-align:center;max-width:420px}
+.k{align-self:flex-start;background:var(--khach);border-radius:12px;padding:8px 12px;max-width:70%;white-space:pre-wrap}
+.cmd{align-self:center;color:var(--muted);font-size:12px}
+.bot{align-self:flex-end;display:flex;flex-direction:column;gap:6px;max-width:78%;align-items:flex-end}
+.b{background:var(--accent-soft);border-radius:12px;padding:8px 12px;white-space:pre-wrap;position:relative;width:100%}
+.b.fixed{background:var(--fixed);border:1px dashed var(--fixed-line)}
+.b .cp{position:absolute;top:6px;right:6px;font-size:11px;padding:2px 7px;opacity:.75}
+.b .t{padding-right:56px}
+.compose{border-top:1px solid var(--line);background:var(--panel);padding:12px 18px;display:flex;flex-direction:column;gap:8px}
+.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.hint{color:var(--muted);font-size:12px}
+.info{border-left:1px solid var(--line);background:var(--panel);padding:14px;overflow:auto}
+.info h2{font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin:14px 0 6px}
+.info h2:first-child{margin-top:0}
+.kv{display:grid;grid-template-columns:92px 1fr;gap:3px 8px;font-size:13px}
+.kv span:nth-child(odd){color:var(--muted)}
+.big{font-size:20px;font-weight:600}
+.miss{color:var(--warn);font-size:13px}
+pre{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px;font-size:12px;overflow:auto;white-space:pre-wrap}
+@media (max-width:900px){.app{grid-template-columns:1fr;height:auto}.side .list{max-height:200px}.info{border-left:0;border-top:1px solid var(--line)}.chat{min-height:50vh}}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <h1>Trợ lý chốt đơn · Hải Phát</h1>
+    <div class="newk"><input id="newName" placeholder="Tên khách mới…"><button id="addBtn">+</button></div>
+    <div class="list" id="list"></div>
+  </aside>
+
+  <section class="main">
+    <div class="head"><b id="title">Chọn hoặc thêm khách</b><span id="status" class="tag"></span></div>
+    <div class="chat" id="chat"><div class="empty">Thêm tên khách bên trái, rồi dán tin khách nhắn vào ô bên dưới. Bot soạn sẵn câu trả lời — bấm <b>Copy</b> để gửi qua Messenger.</div></div>
+    <div class="compose">
+      <textarea id="text" placeholder="Dán tin khách nhắn… (Enter = gửi, Shift+Enter = xuống dòng)"></textarea>
+      <div class="row">
+        <button class="primary" id="sendK">Tin khách ↵</button>
+        <button id="sendL" title="Gửi ô trên như lệnh nội bộ">Lệnh</button>
+        <button data-k="<ANH>">📷 Khách gửi ảnh</button>
+        <span class="hint">Lệnh nhanh:</span>
+        <button data-l="bl">bl</button><button data-l="kl">kl</button><button data-l="payload">payload</button>
+        <button data-l="gửi sheet">Gửi sheet</button><button data-l="chia">chia</button><button data-l="không chia">không chia</button>
+        <button data-l="reset">Đơn mới</button>
+      </div>
+    </div>
+  </section>
+
+  <aside class="info" id="info"></aside>
+</div>
+<script>
+const $ = (id) => document.getElementById(id);
+let cur = null;
+try { cur = localStorage.getItem("cur"); } catch (e) {}
+
+const FIXED_PREFIX = ["do ống khó vận chuyển", "Em gửi video hướng dẫn", "Lưu ý: Tấm bạt chỉ may"];
+const money = (n) => (n || 0).toLocaleString("vi-VN") + " đ";
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+async function api(path, opt) {
+  const r = await fetch(path, opt);
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.status);
+  return r.json();
+}
+
+async function loadList() {
+  const rows = await api("/api/sessions");
+  $("list").innerHTML = rows.map((r) => {
+    const tag = r.da_gui_sheet ? '<span class="tag ok">đã lên sheet</span>' : r.da_xac_nhan ? '<span class="tag ok">đã xác nhận</span>'
+      : r.chot ? '<span class="tag warn">đang chốt</span>' : "";
+    return `<div class="item ${r.khach === cur ? "on" : ""}" data-n="${esc(r.khach)}"><span>${esc(r.khach)}</span>${tag}</div>`;
+  }).join("");
+  document.querySelectorAll(".item").forEach((el) => el.onclick = () => open(el.dataset.n));
+}
+
+async function open(name) {
+  cur = name;
+  try { localStorage.setItem("cur", name); } catch (e) {}
+  $("title").textContent = name;
+  try { render(await api("/api/session/" + encodeURIComponent(name))); }
+  catch { render({ khach: name, log: [], don: null }); }
+  loadList();
+  $("text").focus();
+}
+
+function render(v) {
+  const chat = $("chat");
+  if (!v.log.length) chat.innerHTML = '<div class="empty">Dán tin đầu tiên của khách vào ô bên dưới.</div>';
+  else chat.innerHTML = v.log.map((m) => {
+    if (m.role === "khach") return `<div class="k">${esc(m.text)}</div>`;
+    if (m.role === "lenh") return `<div class="cmd">lệnh: ${esc(m.text)}</div>`;
+    return `<div class="bot">${m.text.map((t) => {
+      const fixed = FIXED_PREFIX.some((p) => t.startsWith(p));
+      return `<div class="b ${fixed ? "fixed" : ""}"><button class="cp">Copy</button><div class="t">${esc(t)}</div></div>`;
+    }).join("")}</div>`;
+  }).join("");
+  chat.querySelectorAll(".cp").forEach((b) => b.onclick = () => {
+    navigator.clipboard.writeText(b.nextElementSibling.textContent);
+    b.textContent = "✓"; setTimeout(() => b.textContent = "Copy", 1200);
+  });
+  chat.scrollTop = chat.scrollHeight;
+  const st = $("status");
+  st.className = "tag"; st.textContent = "";
+  if (v.cho) { st.textContent = "đang chờ: " + v.cho.replace("_", " "); st.className = "tag warn"; }
+  if (v.da_xac_nhan) { st.textContent = v.da_gui_sheet ? "đã lên sheet" : "đã xác nhận — bấm Gửi sheet"; st.className = "tag ok"; }
+  renderInfo(v.don);
+}
+
+function renderInfo(d) {
+  if (!d) { $("info").innerHTML = ""; return; }
+  const p = d.payload;
+  const tams = d.tams.map((t, i) =>
+    `<div>${i + 1}. ${esc(t.loai || "<chưa chọn loại>")} ${t.ngang}×${t.cao}m${t.qty > 1 ? " ×" + t.qty : ""}${t.lon ? (t.chia === null ? " · chưa chọn chia" : t.chia ? " · chia 2 bộ" : " · nguyên 1 bộ") : ""}</div>`).join("") || '<div class="hint">—</div>';
+  $("info").innerHTML = `
+    <h2>Đơn hàng</h2>${tams}
+    <div class="kv" style="margin-top:8px">
+      <span>Tiền bạt</span><span>${money(p.tien_hang)}</span>
+      <span>Phụ kiện</span><span>${p.phu_kien} bộ</span>
+      <span>Ship</span><span>miễn phí</span>
+    </div>
+    <div class="big" style="margin-top:6px">${money(p.tong_tien)}</div>
+    <h2>Người nhận</h2>
+    <div class="kv"><span>Tên</span><span>${esc(p.ten) || "—"}</span><span>SĐT</span><span>${esc(p.sdt) || "—"}</span>
+      <span>Địa chỉ</span><span>${esc(p.dia_chi) || "—"}</span><span>Ghi chú</span><span>${esc(p.ghi_chu) || "—"}</span></div>
+    <h2>Còn thiếu</h2>
+    ${d.thieu.length ? `<div class="miss">${d.thieu.map(esc).join(" · ")}</div>` : '<div class="tag ok">Đủ — gửi sheet được</div>'}
+  `;
+}
+
+async function send(role, text) {
+  text = (text ?? $("text").value).trim();
+  if (!cur) { alert("Chọn hoặc thêm khách trước"); return; }
+  if (!text) return;
+  const v = await api("/api/msg", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ khach: cur, text, role }) });
+  if (role === "khach" || !arguments[1]) $("text").value = "";
+  render(v); loadList();
+}
+
+$("sendK").onclick = () => send("khach");
+$("sendL").onclick = () => send("lenh");
+$("text").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send("khach"); } });
+document.querySelectorAll("[data-l]").forEach((b) => b.onclick = () => send("lenh", b.dataset.l));
+document.querySelectorAll("[data-k]").forEach((b) => b.onclick = () => send("khach", b.dataset.k));
+function addK() { const n = $("newName").value.trim(); if (n) { $("newName").value = ""; open(n); } }
+$("addBtn").onclick = addK;
+$("newName").addEventListener("keydown", (e) => { if (e.key === "Enter") addK(); });
+
+loadList().then(() => { if (cur) open(cur); });
+</script>
+</body>
+</html>

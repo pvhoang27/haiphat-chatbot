@@ -21,6 +21,21 @@ Tin nền vàng là tin cố định (TIN 1, TIN 2, lưu ý kỹ thuật).
 Lệnh nội bộ (nút **Lệnh** hoặc nút nhanh): `bl` · `kl` / `kl 4x2 1 bộ pk` · `payload` · `gửi sheet` ·
 `lên đơn` · `tính giá` · `giảm 680000` · `chia` · `không chia` · `reset`.
 
+## Các phương pháp (engine)
+
+Mỗi phương pháp "hiểu tin khách" là 1 engine riêng trong `chatbot/engines/`, cùng giao diện (`base.py`).
+Quy trình chốt đơn (`chatbot/state.py`) dùng chung. Chọn bằng `CHATBOT_ENGINE` trong `.env`.
+
+| Engine | Phương pháp | Trạng thái | Tag |
+|---|---|---|---|
+| `rules` | Thuần luật: regex + vốn từ + guardrail hỏi người thật (không LLM) | ✅ xong | `v0.1-rule-based` |
+| `llm` | Prompt Engineering + Structured Output + Few-shot (Ollama, Qwen) | ⏳ tiếp theo | |
+| `rag` | RAG + Embedding + Hybrid Search | ⏳ | |
+
+So sánh các engine trên tin khách thật: `.venv/bin/python eval/compare.py`
+
+Thêm phương pháp mới: tạo `chatbot/engines/<ten>.py` theo giao diện `base.Engine`, đăng ký trong `engines/__init__.py`.
+
 ## Cấu hình `.env`
 
 | Biến | Ý nghĩa |
@@ -28,6 +43,7 @@ Lệnh nội bộ (nút **Lệnh** hoặc nút nhanh): `bl` · `kl` / `kl 4x2 1 
 | `SHEET_WEBHOOK_URL` | Webhook Apps Script ghi đơn vào Google Sheet |
 | `FB_PAGE_ID`, `FB_PAGE_TOKEN` / `FB_PAGES_JSON` | Page Facebook để tải hội thoại (`data/crawl_fb.py`) |
 | `AUTO_SHEET` | `1` = tự ghi sheet khi xác nhận đơn, `0` = bấm "Gửi sheet" |
+| `CHATBOT_ENGINE` | Phương pháp hiểu tin khách: `rules` (mặc định) |
 | `USE_LLM`, `OLLAMA_MODEL` | `1` = dùng Ollama tách tên/địa chỉ khi regex không chắc |
 
 ## Cấu trúc
@@ -39,6 +55,9 @@ Lệnh nội bộ (nút **Lệnh** hoặc nút nhanh): `bl` · `kl` / `kl 4x2 1 
 - `haiphat_core/sheet.py` — gửi đơn lên Google Sheet (webhook Apps Script)
 
 **`chatbot/`:**
+- `chatbot/engines/` — các phương pháp hiểu tin khách (mỗi phương pháp 1 file)
+- `chatbot/knowledge.py` — kho câu người thật đã dạy (`data/learned.jsonl`, chỉ trên máy)
+- `eval/compare.py` — so sánh các phương pháp trên tin khách thật
 - `chatbot/state.py` — máy trạng thái: hỏi gì tiếp theo, không reset hội thoại, lệnh nội bộ
 - `chatbot/app.py` + `chatbot/web/index.html` — giao diện; phiên lưu ở `data/sessions.json`
 

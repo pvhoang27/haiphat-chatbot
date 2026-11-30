@@ -147,3 +147,11 @@ def test_shop_tra_loi_va_day_bot(tmp_path, monkeypatch):
     assert knowledge.all_items()[0]["q"] == "có xuất hóa đơn VAT không"
     # sau khi người trả lời, hội thoại chạy tiếp bình thường
     assert "560.000 đồng" in tra_loi_khach(s, "bạt xám 4x4")[0]
+
+
+def test_chon_engine():
+    import pytest
+    from chatbot.engines import get_engine
+    assert get_engine("rules").name == "rules"
+    with pytest.raises(ValueError):
+        get_engine("khong-co")

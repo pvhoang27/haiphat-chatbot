@@ -62,7 +62,7 @@ def _xu_ly(s: Session, text: str, eng) -> list[str]:
     raw = text.strip()
 
     # 1) Câu hỏi bot không có câu trả lời chính thức → dừng, hỏi người (không bịa, không đi tiếp)
-    if ly_do := eng.chan_truoc(ex):
+    if ly_do := eng.chan_truoc(ex, s.cho):
         return _hoi_nguoi(s, raw, ly_do)
 
     if s.da_xac_nhan:

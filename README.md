@@ -29,7 +29,7 @@ Quy trình chốt đơn (`chatbot/state.py`) dùng chung. Chọn bằng `CHATBOT
 | Engine | Phương pháp | Trạng thái | Tag |
 |---|---|---|---|
 | `rules` | Thuần luật: regex + vốn từ + guardrail hỏi người thật (không LLM) | ✅ xong | `v0.1-rule-based` |
-| `llm` | Prompt Engineering + Structured Output + Few-shot (Ollama, Qwen) | ⏳ tiếp theo | |
+| `llm` | Prompt Engineering + Structured Output + Few-shot (Ollama, Qwen) | 🔨 đang làm | |
 | `rag` | RAG + Embedding + Hybrid Search | ⏳ | |
 
 So sánh các engine trên tin khách thật: `.venv/bin/python eval/compare.py`
@@ -43,7 +43,7 @@ Chi tiết từng phương pháp và cách thêm phương pháp mới: [`chatbot
 | `SHEET_WEBHOOK_URL` | Webhook Apps Script ghi đơn vào Google Sheet |
 | `FB_PAGE_ID`, `FB_PAGE_TOKEN` / `FB_PAGES_JSON` | Page Facebook để tải hội thoại (`data/crawl_fb.py`) |
 | `AUTO_SHEET` | `1` = tự ghi sheet khi xác nhận đơn, `0` = bấm "Gửi sheet" |
-| `CHATBOT_ENGINE` | Phương pháp hiểu tin khách: `rules` (mặc định) |
+| `CHATBOT_ENGINE` | Phương pháp hiểu tin khách: `rules` (mặc định), `llm` |
 | `USE_LLM`, `OLLAMA_MODEL` | `1` = dùng Ollama tách tên/địa chỉ khi regex không chắc |
 
 ## Cấu trúc

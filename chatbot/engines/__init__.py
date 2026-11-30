@@ -7,10 +7,12 @@ from __future__ import annotations
 import os
 
 from .base import Engine
+from .llm import LLMEngine
 from .rules import RulesEngine
 
 ENGINES: dict[str, type] = {
-    "rules": RulesEngine,
+    "rules": RulesEngine,   # phương pháp 1 — thuần luật
+    "llm": LLMEngine,       # phương pháp 2 — LLM: prompt + structured output + few-shot
 }
 
 

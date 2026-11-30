@@ -10,7 +10,7 @@ Chọn phương pháp: `CHATBOT_ENGINE=<tên>` trong `.env`.
 | # | Thư mục | Phương pháp | Dùng LLM | Trạng thái | Tag |
 |---|---|---|---|---|---|
 | 1 | [`rules/`](rules/) | Thuần luật: regex + vốn từ + guardrail hỏi người thật | Không | ✅ xong | `v0.1-rule-based` |
-| 2 | `llm/` | Prompt Engineering + Structured Output + Few-shot (Ollama, Qwen) | Có | ⏳ tiếp theo | `v0.2-llm` |
+| 2 | [`llm/`](llm/) | Prompt Engineering + Structured Output + Few-shot (Ollama, Qwen) | Có | 🔨 đang làm — đo trên Kaggle (`notebooks/02_llm.ipynb`) | `v0.2-llm` |
 | 3 | `rag/` | RAG + Embedding + Hybrid Search + Corrective RAG | Có | ⏳ | `v0.3-rag` |
 
 ## So sánh kết quả

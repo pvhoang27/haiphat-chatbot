@@ -20,8 +20,9 @@ class Engine(Protocol):
     def co_tin_hieu(self, ex: Extracted) -> bool:
         """Tin có ít nhất một thông tin bot hiểu chắc chắn."""
 
-    def chan_truoc(self, ex: Extracted) -> str | None:
-        """Trước khi xét ngữ cảnh: trả lý do nếu phải dừng hỏi người (vd câu hỏi ngoài phạm vi)."""
+    def chan_truoc(self, ex: Extracted, cho: str | None = None) -> str | None:
+        """Trước khi xét ngữ cảnh: trả lý do nếu phải dừng hỏi người (vd câu hỏi ngoài phạm vi).
+        `cho` = bot đang chờ khách trả lời gì (ten/dia_chi/ghi_chu…), để không chặn nhầm câu trả lời tự do."""
 
     def chan_sau(self, ex: Extracted, hieu_theo_ngu_canh: bool) -> str | None:
         """Sau khi xét ngữ cảnh: trả lý do nếu bot vẫn không hiểu tin."""

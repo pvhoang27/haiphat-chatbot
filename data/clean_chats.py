@@ -67,6 +67,23 @@ def mask_address(text: str) -> str:
     return text
 
 
+ADDR_LINE = re.compile(r"\b(xa|phuong|huyen|tinh|tp|tx|thon|xom|ap|ngo|ngach|so nha|to dan pho|tdp|khu pho|kp|"
+                       r"thi tran|thi xa|duong|quan)\b")
+
+
+def _la_dia_chi(line: str, co_sdt: bool) -> bool:
+    n = norm(line)
+    k = len(ADDR_LINE.findall(n))
+    return k >= 2 or (k >= 1 and (co_sdt or n.count(",") >= 3))
+
+
+def mask_address_lines(text: str) -> str:
+    """Ẩn cả dòng nếu trông như địa chỉ (kể cả không dấu, viết tắt): ≥2 từ chỉ địa chỉ, hoặc 1 từ + có SĐT
+    trong cùng lượt, hoặc 1 từ + nhiều dấu phẩy ("thôn 5, gia lâm, nam ban, lâm hà")."""
+    co_sdt = "<SDT>" in text
+    return "\n".join("<DIA_CHI>" if _la_dia_chi(line, co_sdt) else line for line in text.split("\n"))
+
+
 def convert(conv: dict) -> dict | None:
     names = [p["name"] for p in conv.get("participants", {}).get("data", []) if p.get("id") != PAGE_ID]
     turns: list[dict] = []
@@ -95,6 +112,9 @@ def convert(conv: dict) -> dict | None:
                 turns[-1]["text"] += "\n" + text
         else:
             turns.append({"role": role, "text": text})
+    for t in turns:  # sau khi gộp: địa chỉ và SĐT hay nằm ở 2 tin liền nhau
+        if t["role"] == "khach":
+            t["text"] = mask_address_lines(t["text"])
     if not any(t["role"] == "khach" for t in turns):
         return None
     return {"id": conv["id"], "chot": chot, "turns": turns}

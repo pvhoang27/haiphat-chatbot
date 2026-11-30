@@ -23,7 +23,7 @@ Lệnh nội bộ (nút **Lệnh** hoặc nút nhanh): `bl` · `kl` / `kl 4x2 1 
 
 ## Các phương pháp (engine)
 
-Mỗi phương pháp "hiểu tin khách" là 1 engine riêng trong `chatbot/engines/`, cùng giao diện (`base.py`).
+Mỗi phương pháp "hiểu tin khách" là 1 **thư mục riêng** trong `chatbot/engines/` (có README riêng), cùng giao diện `base.py`.
 Quy trình chốt đơn (`chatbot/state.py`) dùng chung. Chọn bằng `CHATBOT_ENGINE` trong `.env`.
 
 | Engine | Phương pháp | Trạng thái | Tag |
@@ -34,7 +34,7 @@ Quy trình chốt đơn (`chatbot/state.py`) dùng chung. Chọn bằng `CHATBOT
 
 So sánh các engine trên tin khách thật: `.venv/bin/python eval/compare.py`
 
-Thêm phương pháp mới: tạo `chatbot/engines/<ten>.py` theo giao diện `base.Engine`, đăng ký trong `engines/__init__.py`.
+Chi tiết từng phương pháp và cách thêm phương pháp mới: [`chatbot/engines/README.md`](chatbot/engines/README.md).
 
 ## Cấu hình `.env`
 
@@ -55,7 +55,7 @@ Thêm phương pháp mới: tạo `chatbot/engines/<ten>.py` theo giao diện `b
 - `haiphat_core/sheet.py` — gửi đơn lên Google Sheet (webhook Apps Script)
 
 **`chatbot/`:**
-- `chatbot/engines/` — các phương pháp hiểu tin khách (mỗi phương pháp 1 file)
+- `chatbot/engines/` — các phương pháp hiểu tin khách (mỗi phương pháp 1 thư mục + README)
 - `chatbot/knowledge.py` — kho câu người thật đã dạy (`data/learned.jsonl`, chỉ trên máy)
 - `eval/compare.py` — so sánh các phương pháp trên tin khách thật
 - `chatbot/state.py` — máy trạng thái: hỏi gì tiếp theo, không reset hội thoại, lệnh nội bộ

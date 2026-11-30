@@ -1,6 +1,6 @@
 """Chọn phương pháp bằng biến môi trường CHATBOT_ENGINE (mặc định: rules).
 
-Thêm phương pháp mới: tạo file engines/<ten>.py có class theo giao diện `base.Engine`, rồi đăng ký ở ENGINES.
+Thêm phương pháp mới: tạo thư mục engines/<ten>/ (engine.py + README.md), rồi đăng ký ở ENGINES. Xem README.md.
 """
 from __future__ import annotations
 

@@ -155,3 +155,20 @@ def test_chon_engine():
     assert get_engine("rules").name == "rules"
     with pytest.raises(ValueError):
         get_engine("khong-co")
+
+
+def test_llm_sua_mau_thuan():
+    """Lớp sửa đầu ra LLM (không cần chạy Ollama)."""
+    from chatbot.engines.llm.engine import LLMEngine
+    from chatbot.engines.llm.schema import HieuTin
+    sua = LLMEngine.sua_mau_thuan
+    # "Tư vấn bạt cuốn…" model xếp nhầm "hỏi thông tin" không FAQ → là hỏi giá, không cần người
+    h = sua(HieuTin(y_dinh="hoi_thong_tin_san_pham", can_nguoi=False, ly_do="x"), extract("Tư vấn bạt cuốn che nắng mưa"))
+    assert h.y_dinh == "hoi_gia" and not h.can_nguoi
+    # hỏi thông tin lạ, không FAQ, không hỏi giá → cần người
+    h = sua(HieuTin(y_dinh="hoi_thong_tin_san_pham", can_nguoi=False, ly_do="x"), extract("bạt này có chống cháy không"))
+    assert h.can_nguoi
+    # xã giao không bao giờ cần người; kích thước lặp bị gộp
+    h = sua(HieuTin(y_dinh="xa_giao", can_nguoi=True, ly_do="x",
+                    kich_thuoc=[{"ngang": 9, "cao": 1.6}, {"ngang": 9, "cao": 1.6, "so_tam": 2}]), extract("ok"))
+    assert not h.can_nguoi and len(h.kich_thuoc) == 1

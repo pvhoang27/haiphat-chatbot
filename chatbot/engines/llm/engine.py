@@ -82,7 +82,10 @@ class LLMEngine:
         # hỏi thông tin sản phẩm mà không nói FAQ nào → mượn FAQ của regex; vẫn không có → cần người
         if h.y_dinh == "hoi_thong_tin_san_pham" and not h.faq:
             h.faq = list(ex.faq)
-            if not h.faq:
+            if not h.faq and (ex.hoi_gia or ex.sizes):
+                # "Tư vấn bạt cuốn…", "giá bao nhiêu" → thực chất là hỏi giá, bot tự xử lý được
+                h.y_dinh, h.can_nguoi = "hoi_gia", False
+            elif not h.faq:
                 h.can_nguoi = True
                 h.ly_do = h.ly_do or "hỏi thông tin chưa có câu trả lời"
         # xã giao / ý định bot tự xử lý được (không kèm câu hỏi lạ) → không cần người

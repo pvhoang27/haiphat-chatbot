@@ -32,6 +32,8 @@ class Session:
     tmp_loai: str | None = None         # loại bạt khách nói trước khi có kích thước
     mo_ho: bool = False                 # khách nói "bạt trong" chưa rõ
     can_nguoi: str | None = None        # tin khách đang chờ người thật trả lời
+    goi_y_san: str | None = None        # câu nháp có sẵn cho người (LLM thuần đã soạn khi báo cần người)
+    llm_tong: int | None = None         # tổng tiền LLM thuần tự tính (để đối chiếu)
     log: list[dict] = field(default_factory=list)
 
     # ---- lưu / đọc ----
@@ -52,13 +54,18 @@ def _chu_ky(o: Order) -> str:
 # ============ tin của KHÁCH ============
 def tra_loi_khach(s: Session, text: str, engine=None) -> list[str]:
     s.log.append({"role": "khach", "text": text})
-    out = _xu_ly(s, text, engine or get_engine())
+    eng = engine or get_engine()
+    if getattr(eng, "tu_tra_loi", False):  # LLM thuần: tự trả lời, không đi qua quy trình chốt đơn của code
+        out = eng.tra_loi(s, text)
+        s.log.append({"role": "bot", "text": out})
+        return out
+    out = _xu_ly(s, text, eng)
     s.log.append({"role": "bot", "text": out})
     return out
 
 
 def _xu_ly(s: Session, text: str, eng) -> list[str]:
-    ex = eng.hieu(text)
+    ex = eng.hieu(text, s.cho)
     raw = text.strip()
 
     # 1) Câu hỏi bot không có câu trả lời chính thức → dừng, hỏi người (không bịa, không đi tiếp)
@@ -117,7 +124,7 @@ def shop_tra_loi(s: Session, text: str, day: bool = False, khach: str = "") -> l
     from . import knowledge
     s.log.append({"role": "shop", "text": text})
     q = s.can_nguoi
-    s.can_nguoi = None
+    s.can_nguoi = s.goi_y_san = None
     if day and q:
         knowledge.add(q, text, khach)
         out = [f"✅ Đã dạy bot: “{q[:60]}” → câu trả lời của bạn."]
@@ -131,7 +138,7 @@ def shop_tra_loi(s: Session, text: str, day: bool = False, khach: str = "") -> l
 
 def bo_qua_can_nguoi(s: Session) -> list[str]:
     """Bot chuyển người nhầm → xoá cờ, hội thoại chạy tiếp."""
-    s.can_nguoi = None
+    s.can_nguoi = s.goi_y_san = None
     s.log.append({"role": "lenh", "text": "bỏ qua — bot chuyển người nhầm"})
     return []
 

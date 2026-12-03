@@ -179,6 +179,8 @@ function render(v) {
   if (v.can_nguoi) { st.textContent = "⚠️ cần người trả lời"; st.className = "tag alert"; }
   if (v.da_xac_nhan) { st.textContent = v.da_gui_sheet ? "đã lên sheet" : "đã xác nhận — bấm Gửi sheet"; st.className = "tag ok"; }
   renderInfo(v.don);
+  if (v.llm_tong) $("info").insertAdjacentHTML("beforeend",
+    `<h2>LLM thuần tự tính</h2><div class="kv"><span>Tổng LLM báo</span><span>${money(v.llm_tong)}</span></div>`);
 }
 
 function renderInfo(d) {

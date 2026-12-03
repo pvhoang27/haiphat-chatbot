@@ -13,7 +13,7 @@ class RulesEngine:
     name = "rules"
     phuong_phap = "Thuần luật: regex + vốn từ + guardrail hỏi người thật"
 
-    def hieu(self, text: str) -> Extracted:
+    def hieu(self, text: str, cho: str | None = None) -> Extracted:
         return extract(text)
 
     def co_tin_hieu(self, ex: Extracted) -> bool:

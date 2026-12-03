@@ -59,6 +59,7 @@ def _view(name: str, s: Session) -> dict:
         "khach": name,
         "cho": s.cho,
         "can_nguoi": s.can_nguoi,
+        "llm_tong": s.llm_tong,
         "chot": s.chot,
         "da_xac_nhan": s.da_xac_nhan,
         "da_gui_sheet": s.da_gui_sheet,
@@ -89,8 +90,11 @@ def index():
 @app.get("/api/engines")
 def engines():
     mac_dinh = os.environ.get("CHATBOT_ENGINE", "rules")
-    mo_ta = {"rules": "Luật (nhanh, không cần AI)",
-             "llm": f"LLM {os.environ.get('OLLAMA_MODEL', 'qwen3:1.7b')} (chậm 3–8 giây/tin)"}
+    m = os.environ.get("OLLAMA_MODEL", "qwen3:1.7b")
+    mo_ta = {"rules": "1. Luật (nhanh, không cần AI)",
+             "llm": f"2. LLM thuần {m} (tự trả lời, chậm)",
+             "routing": f"3. Routing: luật trước, câu khó hỏi LLM {m}",
+             "hybrid": f"Hybrid: LLM {m} hiểu + luật (bản trộn cũ)"}
     return {"mac_dinh": mac_dinh, "ds": [{"ten": k, "mo_ta": mo_ta.get(k, k)} for k in ENGINES]}
 
 
@@ -124,7 +128,7 @@ def msg(m: Msg):
         else:
             eng = engine(m.engine)
             replies = tra_loi_khach(s, m.text, eng)
-            s.log[-1]["engine"] = eng.name  # ghi lại câu này do phương pháp nào tạo
+            s.log[-1]["engine"] = eng.name + (f" → {eng.last_route}" if getattr(eng, "last_route", None) else "")
         SESSIONS[name] = SESSIONS.pop(name)  # đưa lên đầu danh sách
         _save()
         return {"replies": replies, **_view(name, s)}
@@ -140,6 +144,9 @@ def api_goi_y(g: GoiY):
     s = SESSIONS.get(g.khach)
     if not s or not s.can_nguoi:
         raise HTTPException(400, "Không có tin nào đang chờ người trả lời")
+    if s.goi_y_san:  # LLM thuần đã soạn sẵn câu khi báo cần người → dùng luôn, không gọi LLM lần nữa
+        from chatbot.goi_y import kiem_tra_hua_hen
+        return {"goi_y": s.goi_y_san, "canh_bao": kiem_tra_hua_hen(s.goi_y_san)}
     try:
         cau, canh_bao = goi_y(s.log, s.can_nguoi)
         return {"goi_y": cau, "canh_bao": canh_bao}

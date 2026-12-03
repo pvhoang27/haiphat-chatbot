@@ -1,200 +1,107 @@
-"""Phương pháp 2 — LLM: Prompt Engineering + Structured Output + Few-shot (Qwen qua Ollama, chạy trên máy).
+"""Phương pháp 2 — LLM THUẦN (end-to-end).
 
-- LLM đọc tin → JSON đúng khuôn `schema.HieuTin` (ý định, FAQ, kích thước, có cần người không, lý do).
-- Regex (phương pháp 1) vẫn chạy song song để KIỂM CHỨNG: kích thước LLM đọc khác regex → cảnh báo người.
-- Tên / SĐT / địa chỉ vẫn do regex (đã làm tốt, LLM nhỏ dễ sai).
-- Ollama lỗi / sai khuôn → tự quay về phương pháp luật (fallback).
-- Cache trên máy (data/llm_cache.jsonl) theo model + prompt + tin nhắn → chạy đánh giá lại không tốn thời gian.
+LLM đọc cả hội thoại + prompt chứa thông tin shop (prompt.md) và TỰ LÀM TẤT CẢ:
+hiểu khách, viết câu trả lời, tự tính tiền, tự hỏi tên/SĐT/địa chỉ, tự gửi tin cố định, tự báo khi cần người.
+
+KHÔNG dùng: regex, câu viết sẵn, quy trình chốt đơn của code, quay về luật khi lỗi.
+Code ở đây chỉ: ghép lịch sử hội thoại → gọi Ollama (ép JSON đúng khuôn schema.TraLoi) → trả kết quả ra giao diện.
+Chung với mọi phương pháp: lớp HITL — LLM báo cần người thì giao diện hiện khung cho người trả lời
+(câu nháp chính là câu LLM vừa soạn).
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import os
-import re
 from pathlib import Path
 
 import requests
 from pydantic import ValidationError
 
-from haiphat_core.extractor import Extracted, extract
-from haiphat_core.rules import BAT_CARO, BAT_XAM
+from haiphat_core import templates as T  # chỉ dùng ký hiệu giao diện CAN_NGUOI (khung cảnh báo), không dùng câu trả lời
 
-from ..rules import RulesEngine
-from .schema import HieuTin
+from .schema import TraLoi
 
 HERE = Path(__file__).resolve().parent
-CACHE = HERE.parents[2] / "data" / "llm_cache.jsonl"
-HIEU_DUOC = {"hoi_gia", "gui_kich_thuoc", "chon_loai_bat", "chot_don", "gui_thong_tin_nhan_hang",
-             "hoi_thong_tin_san_pham"}
-TRA_LOI_TU_DO = ("ten", "sdt", "dia_chi", "ghi_chu")
+SO_LUOT_NGU_CANH = 16
 
 
 class LLMEngine:
     name = "llm"
+    tu_tra_loi = True  # tự viết câu trả lời, không đi qua quy trình chốt đơn của code
 
     def __init__(self, model: str | None = None, url: str | None = None):
         self.model = model or os.environ.get("OLLAMA_MODEL", "qwen3:1.7b")
         self.url = (url or os.environ.get("OLLAMA_URL", "http://localhost:11434")).rstrip("/")
-        self.phuong_phap = f"LLM {self.model}: Prompt + Structured Output + Few-shot, kiểm chứng bằng regex"
-        self.rules = RulesEngine()
-        self.prompt = (HERE / "prompt.md").read_text()
-        self.examples = json.loads((HERE / "examples.json").read_text())
-        self.schema = HieuTin.model_json_schema()
-        self._sig = hashlib.sha1((self.model + self.prompt + json.dumps(self.examples)).encode()).hexdigest()[:10]
-        self._cache = self._load_cache()
+        self.phuong_phap = f"LLM thuần {self.model}: prompt chứa thông tin shop, LLM tự hiểu + tự trả lời"
+        self.prompt = nap_prompt()
+        self.schema = TraLoi.model_json_schema()
 
-    # ---------------- gọi LLM ----------------
-    def _messages(self, text: str) -> list[dict]:
+    def _messages(self, log: list[dict]) -> list[dict]:
         msgs = [{"role": "system", "content": self.prompt}]
-        for e in self.examples:  # few-shot: mỗi ví dụ là 1 cặp hỏi–đáp mẫu
-            msgs.append({"role": "user", "content": e["tin"]})
-            msgs.append({"role": "assistant", "content": json.dumps(e["json"], ensure_ascii=False)})
-        msgs.append({"role": "user", "content": text})
+        for m in log[-SO_LUOT_NGU_CANH:]:
+            if m["role"] == "khach":
+                msgs.append({"role": "user", "content": m["text"]})
+            elif m["role"] == "shop":
+                msgs.append({"role": "assistant", "content": m["text"]})
+            elif m["role"] == "bot":
+                cau = [t for t in m["text"] if not t.startswith(("⚠️", "✅"))]
+                if cau:
+                    msgs.append({"role": "assistant", "content": "\n\n".join(cau)})
         return msgs
 
-    def phan_tich(self, text: str) -> HieuTin | None:
-        key = f"{self._sig}:{text}"
-        if key in self._cache:
-            return HieuTin.model_validate(self._cache[key])
+    def goi(self, log: list[dict]) -> TraLoi:
+        r = requests.post(f"{self.url}/api/chat", timeout=300, json={
+            "model": self.model, "messages": self._messages(log), "format": self.schema,
+            "stream": False, "think": False, "keep_alive": "30m",
+            "options": {"temperature": 0, "num_ctx": 8192}})
+        r.raise_for_status()
+        return TraLoi.model_validate_json(r.json()["message"]["content"])
+
+    def tra_loi(self, s, text: str) -> list[str]:
+        """s = Session (log đã có tin khách mới nhất)."""
         try:
-            r = requests.post(f"{self.url}/api/chat", timeout=120, json={
-                "model": self.model, "messages": self._messages(text), "format": self.schema,
-                "stream": False, "think": False, "keep_alive": "30m", "options": {"temperature": 0},
-            })
-            r.raise_for_status()
-            h = HieuTin.model_validate_json(r.json()["message"]["content"])
-        except (requests.RequestException, KeyError, ValueError, ValidationError):
-            return None
-        self._save_cache(key, h)
-        return h
+            kq = self.goi(s.log)
+        except (requests.RequestException, KeyError, ValueError, ValidationError) as e:
+            s.can_nguoi, s.goi_y_san = text, None
+            return [f"{T.CAN_NGUOI} — LLM lỗi ({type(e).__name__}), không quay về luật.\nKhách: “{text}”"]
+        self._ghi_don(s, kq)
+        tin = [t.strip() for t in kq.tra_loi if t and t.strip()]
+        if kq.can_nguoi or not tin:
+            s.can_nguoi = text
+            s.goi_y_san = "\n".join(tin) or None  # câu LLM soạn = câu nháp gợi ý cho người
+            return [f"{T.CAN_NGUOI} — LLM: {kq.ly_do or 'không trả lời được'}.\nKhách: “{text}”"]
+        return tin
 
     @staticmethod
-    def sua_mau_thuan(h: HieuTin, ex: Extracted) -> HieuTin:
-        """Output validation: model nhỏ hay tự mâu thuẫn → sửa theo luật nhất quán."""
-        h = h.model_copy(deep=True)
-        # kích thước trùng lặp (model hay lặp lại 1 kích thước với so_tam khác) → gộp
-        seen, sizes = set(), []
-        for k in h.kich_thuoc:
-            if (k.ngang, k.cao) not in seen:
-                seen.add((k.ngang, k.cao))
-                sizes.append(k)
-        h.kich_thuoc = sizes
-        # hỏi thông tin sản phẩm mà không nói FAQ nào → mượn FAQ của regex; vẫn không có → cần người
-        if h.y_dinh == "hoi_thong_tin_san_pham" and not h.faq:
-            h.faq = list(ex.faq)
-            if not h.faq and (ex.hoi_gia or ex.sizes):
-                # "Tư vấn bạt cuốn…", "giá bao nhiêu" → thực chất là hỏi giá, bot tự xử lý được
-                h.y_dinh, h.can_nguoi = "hoi_gia", False
-            elif not h.faq:
-                h.can_nguoi = True
-                h.ly_do = h.ly_do or "hỏi thông tin chưa có câu trả lời"
-        # xã giao / ý định bot tự xử lý được (không kèm câu hỏi lạ) → không cần người
-        if h.y_dinh == "xa_giao":
-            h.can_nguoi = False
-            if ex.hoi_gia:  # "ừ t muốn mua bạt": model nhỏ hay xếp là xã giao → thực chất muốn mua / hỏi giá
-                h.y_dinh = "hoi_gia"
-        # ngoài phạm vi / phàn nàn → luôn cần người
-        if h.y_dinh in ("hoi_ngoai_pham_vi", "phan_nan"):
-            h.can_nguoi = True
-        return h
-
-    # ---------------- giao diện Engine ----------------
-    def hieu(self, text: str) -> Extracted:
-        ex = extract(text)              # regex: SĐT, tên, địa chỉ, ngữ cảnh… + để kiểm chứng
-        h = self.phan_tich(text)
-        ex.llm = h
-        ex.llm_ghi_chu = []
-        if h is None:
-            return ex
-        h = ex.llm = self.sua_mau_thuan(h, ex)
-        # LLM quyết định ý định / FAQ
-        ex.faq = list(dict.fromkeys(h.faq))
-        if h.y_dinh == "hoi_gia":
-            ex.hoi_gia = True
-        if h.y_dinh == "chot_don":
-            ex.chot = True
-        if h.y_dinh == "xa_giao":
-            ex.xa_giao = True
-        if h.loai_bat and not ex.loai:
-            ex.loai = BAT_XAM if h.loai_bat == "xam" else BAT_CARO
-        # kích thước: kiểm chứng chéo với regex
-        llm_sizes = [(k.ngang, k.cao) for k in h.kich_thuoc]
-        re_sizes = [(n, c) for n, c, _ in ex.sizes]
-        if llm_sizes and not re_sizes:
-            ex.sizes = [(k.ngang, k.cao, ex.loai) for k in h.kich_thuoc]
-            if h.kich_thuoc[0].so_tam > 1 and not ex.so_tam:
-                ex.so_tam = h.kich_thuoc[0].so_tam
-            ex.llm_ghi_chu.append(f"kích thước do LLM đọc ({_fmt(llm_sizes)}), regex không đọc được — kiểm tra lại số")
-        elif llm_sizes and re_sizes and sorted(llm_sizes) != sorted(re_sizes) and not (
-                # chỉ đảo ngang/cao mà tin có ghi rõ "ngang"/"cao" → regex đọc theo nhãn là đúng, không cần cảnh báo
-                sorted(tuple(sorted(x)) for x in llm_sizes) == sorted(tuple(sorted(x)) for x in re_sizes)
-                and re.search(r"ngang|cao|rộng|dài|ngag|ngan", text.lower())):
-            ex.llm_ghi_chu.append(f"LLM đọc kích thước {_fmt(llm_sizes)} khác regex {_fmt(re_sizes)} — đang dùng "
-                                  f"số của regex, kiểm tra lại")
-        return ex
-
-    def co_tin_hieu(self, ex: Extracted) -> bool:
-        h = getattr(ex, "llm", None)
-        return self.rules.co_tin_hieu(ex) or bool(h and h.y_dinh in HIEU_DUOC)
-
-    def chan_truoc(self, ex: Extracted, cho: str | None = None) -> str | None:
-        h = getattr(ex, "llm", None)
-        if h is None:
-            return self.rules.chan_truoc(ex)  # fallback
-        if not h.can_nguoi and h.y_dinh not in ("hoi_ngoai_pham_vi", "phan_nan"):
-            return None
-        if cho in TRA_LOI_TU_DO and not ex.la_cau_hoi:
-            return None  # khách đang trả lời tên/địa chỉ/ghi chú → không chặn, chỉ cảnh báo (canh_bao)
-        if _tra_loi_dung_cau_hoi(ex, cho):
-            ex.llm_bo_qua = True  # LLM chỉ thấy 1 tin lẻ ("xám") nên hiểu nhầm; tin đã trả lời đúng câu bot hỏi
-            return None
-        return f"LLM: {h.ly_do}"
-
-    def chan_sau(self, ex: Extracted, hieu_theo_ngu_canh: bool) -> str | None:
-        if getattr(ex, "llm", None) is None:
-            return self.rules.chan_sau(ex, hieu_theo_ngu_canh)
-        if not self.co_tin_hieu(ex) and not hieu_theo_ngu_canh:
-            return "bot không hiểu tin này"
-        return None
-
-    def canh_bao(self, ex: Extracted, tra_loi_tu_do: bool) -> str | None:
-        h = getattr(ex, "llm", None)
-        if h is None:
-            rb = self.rules.canh_bao(ex, tra_loi_tu_do)
-            return "LLM không chạy (Ollama?) — đang dùng phương pháp luật" + (f"; {rb}" if rb else "")
-        notes = list(getattr(ex, "llm_ghi_chu", []))
-        if h.can_nguoi and not getattr(ex, "llm_bo_qua", False):
-            notes.append(f"LLM cho rằng cần người xem: {h.ly_do}")
-        return "; ".join(notes) or None
-
-    # ---------------- cache ----------------
-    def _load_cache(self) -> dict:
-        if not CACHE.exists():
-            return {}
-        out = {}
-        for line in CACHE.open():
-            if line.strip():
-                d = json.loads(line)
-                out[d["k"]] = d["v"]
-        return out
-
-    def _save_cache(self, key: str, h: HieuTin) -> None:
-        self._cache[key] = h.model_dump()
-        CACHE.parent.mkdir(parents=True, exist_ok=True)
-        with CACHE.open("a") as f:
-            f.write(json.dumps({"k": key, "v": self._cache[key]}, ensure_ascii=False) + "\n")
+    def _ghi_don(s, kq: TraLoi) -> None:
+        """Ghi thông tin đơn LLM tự nhận ra (để hiện ở khung Đơn hàng). Số tiền là số LLM tự tính."""
+        from haiphat_core.rules import Tam
+        d = kq.don_hang
+        o = s.order
+        if d.ngang and d.cao:
+            o.tams = [Tam(ngang=d.ngang, cao=d.cao, loai=d.loai_bat)]
+            o.mua_bat = True
+        if d.so_bo_phu_kien is not None:
+            o.phu_kien = d.so_bo_phu_kien
+        for f in ("ten", "sdt", "dia_chi", "ghi_chu"):
+            if getattr(d, f):
+                setattr(o, f, getattr(d, f))
+        s.llm_tong = d.tong_tien
 
 
-def _tra_loi_dung_cau_hoi(ex: Extracted, cho: str | None) -> bool:
-    """Tin khách trả lời đúng câu bot đang chờ (theo regex) → coi như hiểu được."""
-    return bool(
-        (cho in ("loai", "xac_nhan_caro") and (ex.loai or ex.dong_y))
-        or (cho == "kich_thuoc" and (ex.sizes or ex.ngang is not None or ex.cao is not None))
-        or (cho == "chia" and (ex.chia is not None or ex.dong_y))
-        or (cho == "so_pk" and ex.phu_kien is not None)
-    ) and not ex.chu_de_can_nguoi
+# để các engine khác (vd Routing sau này) gọi lại không cần đọc file
+def nap_prompt() -> str:
+    """Prompt thật nằm trong lõi nghiệp vụ riêng tư (haiphat_core) — xem prompt.md để biết vì sao."""
+    import haiphat_core
+    return (Path(haiphat_core.__file__).parent / "prompt_llm_thuan.md").read_text()
 
 
-def _fmt(sizes: list[tuple[float, float]]) -> str:
-    return ", ".join(f"{n:g}x{c:g}" for n, c in sizes)
+if __name__ == "__main__":  # thử nhanh: python -m chatbot.engines.llm.engine "tin khách"
+    import sys
+
+    class _S:
+        log = [{"role": "khach", "text": " ".join(sys.argv[1:]) or "cao 3 ngang 4 bạt xám"}]
+        can_nguoi = goi_y_san = llm_tong = None
+        order = __import__("haiphat_core.rules", fromlist=["Order"]).Order()
+
+    print(json.dumps(LLMEngine().tra_loi(_S, _S.log[-1]["text"]), ensure_ascii=False, indent=1))

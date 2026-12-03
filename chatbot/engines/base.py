@@ -14,8 +14,9 @@ class Engine(Protocol):
     name: str          # tên ngắn, dùng trong .env: CHATBOT_ENGINE=<name>
     phuong_phap: str   # mô tả phương pháp (hiện trên giao diện / báo cáo đánh giá)
 
-    def hieu(self, text: str) -> Extracted:
-        """Đọc tin khách → thông tin có cấu trúc (kích thước, loại bạt, SĐT, ý định, FAQ…)."""
+    def hieu(self, text: str, cho: str | None = None) -> Extracted:
+        """Đọc tin khách → thông tin có cấu trúc (kích thước, loại bạt, SĐT, ý định, FAQ…).
+        `cho` = bot đang chờ khách trả lời gì (loai/kich_thuoc/ten/…), engine nào không cần thì bỏ qua."""
 
     def co_tin_hieu(self, ex: Extracted) -> bool:
         """Tin có ít nhất một thông tin bot hiểu chắc chắn."""

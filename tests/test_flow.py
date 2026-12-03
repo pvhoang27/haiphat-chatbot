@@ -159,9 +159,9 @@ def test_chon_engine():
 
 def test_llm_sua_mau_thuan():
     """Lớp sửa đầu ra LLM (không cần chạy Ollama)."""
-    from chatbot.engines.llm.engine import LLMEngine
-    from chatbot.engines.llm.schema import HieuTin
-    sua = LLMEngine.sua_mau_thuan
+    from chatbot.engines.hybrid.engine import HybridEngine
+    from chatbot.engines.hybrid.schema import HieuTin
+    sua = HybridEngine.sua_mau_thuan
     # "Tư vấn bạt cuốn…" model xếp nhầm "hỏi thông tin" không FAQ → là hỏi giá, không cần người
     h = sua(HieuTin(y_dinh="hoi_thong_tin_san_pham", can_nguoi=False, ly_do="x"), extract("Tư vấn bạt cuốn che nắng mưa"))
     assert h.y_dinh == "hoi_gia" and not h.can_nguoi
@@ -185,3 +185,46 @@ def test_loi_luat_do_llm_phat_hien():
         assert _hoi_nguoi(outs[0]), msg
     s, outs = run("Tính bao nhiêu 1 m vuông")
     assert outs[0] == [T.GIOI_THIEU_GIA]
+
+
+# ---------- phương pháp 2: LLM thuần (giả lập Ollama, không cần chạy model) ----------
+class _FakeResp:
+    def __init__(self, payload):
+        self.payload = payload
+    def raise_for_status(self):
+        pass
+    def json(self):
+        import json as _j
+        return {"message": {"content": _j.dumps(self.payload, ensure_ascii=False)}}
+
+
+def test_llm_thuan_tu_tra_loi_khong_dung_luat(monkeypatch):
+    from chatbot.engines.llm import engine as E
+    goi = []
+    def fake_post(url, json, timeout):
+        goi.append(json)
+        return _FakeResp({"tra_loi": ["Dạ bạt xám ngang 4m x cao 3m = 12m² ạ. Tổng: 660.000 đồng."],
+                          "can_nguoi": False, "ly_do": "",
+                          "don_hang": {"loai_bat": "bạt xám", "ngang": 4, "cao": 3, "tong_tien": 660000}})
+    monkeypatch.setattr(E.requests, "post", fake_post)
+    s = Session()
+    out = tra_loi_khach(s, "cao 3 ngang 4 xám", E.LLMEngine())
+    assert out == ["Dạ bạt xám ngang 4m x cao 3m = 12m² ạ. Tổng: 660.000 đồng."]   # đúng câu LLM viết
+    assert goi[0]["messages"][0]["role"] == "system" and goi[0]["messages"][-1]["content"] == "cao 3 ngang 4 xám"
+    assert s.llm_tong == 660000 and s.order.tams[0].ngang == 4
+
+
+def test_llm_thuan_can_nguoi_va_loi_khong_quay_ve_luat(monkeypatch):
+    from chatbot.engines.llm import engine as E
+    monkeypatch.setattr(E.requests, "post", lambda url, json, timeout: _FakeResp(
+        {"tra_loi": ["Dạ em xin phép kiểm tra lại rồi báo anh/chị ạ."], "can_nguoi": True, "ly_do": "hỏi giảm giá"}))
+    s = Session()
+    out = tra_loi_khach(s, "bớt chút đi em", E.LLMEngine())
+    assert out[0].startswith(T.CAN_NGUOI) and "hỏi giảm giá" in out[0]
+    assert s.goi_y_san == "Dạ em xin phép kiểm tra lại rồi báo anh/chị ạ."      # câu nháp cho người
+    def hong(*a, **k):
+        raise E.requests.ConnectionError("ollama tắt")
+    monkeypatch.setattr(E.requests, "post", hong)
+    s = Session()
+    out = tra_loi_khach(s, "Giá bao nhiêu", E.LLMEngine())                    # luật trả lời được câu này,
+    assert out[0].startswith(T.CAN_NGUOI) and "không quay về luật" in out[0]  # nhưng LLM thuần KHÔNG dùng luật

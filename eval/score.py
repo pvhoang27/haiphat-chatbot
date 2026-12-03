@@ -61,12 +61,23 @@ def main() -> None:
             ten = "rules (cũ, Kaggle)" if col == "rules" else f"llm {col} (Kaggle)"
             cot[ten] = [by80[norm(l["text"])[:60]][col] == "nguoi" for l in labels]
 
+    ket_qua = []
     print(f"{len(labels)} tin có nhãn — {sum(nhan)} cần người, {len(nhan) - sum(nhan)} không cần\n")
     print(f"{'phương pháp':<24}{'Precision':>10}{'Recall':>8}{'F1':>7}{'Acc':>7}   bắt đúng / báo nhầm / bỏ sót")
     for ten, du in cot.items():
         d = diem(du, nhan)
+        ket_qua.append({"phuong_phap": ten, "precision": round(d["P"], 3), "recall": round(d["R"], 3),
+                        "f1": round(d["F1"], 3), "accuracy": round(d["acc"], 3), "bat_dung": d["tp"],
+                        "bao_nham": d["fp"], "bo_sot": d["fn"]})
         print(f"{ten:<24}{d['P']:>10.0%}{d['R']:>8.0%}{d['F1']:>7.2f}{d['acc']:>7.0%}   {d['tp']:>5} / {d['fp']:>5} / {d['fn']:>4}")
-    print("\nbắt đúng = cần người & bot chuyển người · báo nhầm = bot chuyển người dù không cần · "
+    out = ROOT / "data" / "ket_qua" / "diem.csv"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with out.open("w", newline="", encoding="utf-8-sig") as f:
+        w = csv.DictWriter(f, fieldnames=list(ket_qua[0]))
+        w.writeheader()
+        w.writerows(ket_qua)
+    print(f"\n→ đã lưu {out}")
+    print("bắt đúng = cần người & bot chuyển người · báo nhầm = bot chuyển người dù không cần · "
           "bỏ sót = cần người mà bot tự trả lời (nguy hiểm nhất)")
 
 

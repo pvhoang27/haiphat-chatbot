@@ -16,7 +16,7 @@ Chọn phương pháp: `CHATBOT_ENGINE=<tên>` trong `.env`.
 
 ## So sánh kết quả
 
-Chạy: `.venv/bin/python eval/compare.py` (trên tin khách thật, chỉ có trên máy)
+Chạy: `.venv/bin/python eval/compare.py` và `eval/score.py` (trên tin khách thật, chỉ có trên máy)
 
 | Phương pháp | Bot tự soạn | Chuyển người | Cảnh báo | s/tin | Ghi chú |
 |---|---|---|---|---|---|

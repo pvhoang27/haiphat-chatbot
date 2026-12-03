@@ -93,7 +93,8 @@ def engines():
     m = os.environ.get("OLLAMA_MODEL", "qwen3:1.7b")
     mo_ta = {"rules": "1. Luật (nhanh, không cần AI)",
              "llm": f"2. LLM thuần {m} (tự trả lời, chậm)",
-             "routing": f"3. Routing: luật trước, câu khó → LLM thuần {m}"}
+             "routing": f"3. Routing: luật trước, câu khó → LLM thuần {m}",
+             "rag": f"4. RAG: tìm tài liệu shop → LLM {m} trả lời (chậm)"}
     return {"mac_dinh": mac_dinh, "ds": [{"ten": k, "mo_ta": mo_ta.get(k, k)} for k in ENGINES]}
 
 

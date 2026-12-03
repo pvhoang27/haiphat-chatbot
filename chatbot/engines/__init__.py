@@ -8,6 +8,7 @@ import os
 
 from .base import Engine
 from .llm import LLMEngine
+from .rag import RAGEngine
 from .routing import RoutingEngine
 from .rules import RulesEngine
 
@@ -15,6 +16,7 @@ ENGINES: dict[str, type] = {
     "rules": RulesEngine,   # phương pháp 1 — thuần luật
     "llm": LLMEngine,       # phương pháp 2 — LLM thuần: LLM tự hiểu + tự trả lời, không dùng luật
     "routing": RoutingEngine,  # phương pháp 3 — Routing: luật trước, câu khó → LLM thuần
+    "rag": RAGEngine,       # phương pháp 4 — RAG: tìm đoạn tài liệu shop liên quan → LLM tự trả lời
 }
 
 

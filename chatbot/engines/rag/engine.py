@@ -1,9 +1,17 @@
 """Phương pháp 4 — RAG (Retrieval-Augmented Generation: tìm tài liệu rồi mới sinh câu trả lời).
 
+10 bước, theo 2 giai đoạn:
+  GIAI ĐOẠN 1 — INDEXING (indexing.py): 1 Load · 2 Clean · 3 Chunking · 4 Embedding · 5 Store (ChromaDB)
+  GIAI ĐOẠN 2 — RETRIEVAL & GENERATION:
+    6  User Query      — cau_tim(): tin khách + ngữ cảnh ngắn                          (file này)
+    7  Query Embedding — câu tìm → vector bge-m3                                       (retrieval.py)
+    8  Retrieval       — hybrid: vector search ChromaDB + BM25, trộn RRF, kèm tham chiếu (retrieval.py)
+    9  Augmentation    — ghép prompt_rag.md + các đoạn tìm được + hội thoại             (file này)
+    10 Generation      — LLM (Ollama) sinh JSON TraLoi                                  (kế thừa LLMEngine)
+
 Khác phương pháp 2 (LLM thuần) đúng MỘT chỗ: prompt.
 - PP2: prompt cố định = bản TÓM TẮT thông tin shop (~4.400 ký tự), mọi tin đều dùng chung.
-- PP4: prompt = phần chung ngắn (cách nói + cách dùng tài liệu + khuôn JSON, haiphat_core/prompt_rag.md)
-       + các ĐOẠN TÀI LIỆU ĐẦY ĐỦ (~75.000 ký tự, 56 mục) được TÌM RA cho riêng tin khách này (kho.py).
+- PP4: prompt = phần chung ngắn (haiphat_core/prompt_rag.md) + các ĐOẠN TÀI LIỆU ĐẦY ĐỦ tìm ra cho riêng tin này.
 Còn lại giữ nguyên PP2: LLM tự hiểu + tự trả lời + tự tính tiền, ép JSON (schema.TraLoi), không dùng luật,
 HITL khi LLM báo cần người / lỗi.
 """
@@ -12,7 +20,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from ..llm.engine import SO_LUOT_NGU_CANH, LLMEngine
-from .kho import Kho
+from .retrieval import TimKiem
 
 
 def nap_prompt_rag() -> str:
@@ -21,7 +29,7 @@ def nap_prompt_rag() -> str:
 
 
 def cau_tim(log: list[dict]) -> str:
-    """Câu dùng để tìm tài liệu: 2 tin khách gần nhất + câu bot/shop vừa nói trước đó
+    """Bước 6 — User Query. Câu dùng để tìm tài liệu: 2 tin khách gần nhất + câu bot/shop vừa nói trước đó
     (khách trả lời "xám" thì phải biết bot vừa hỏi loại bạt)."""
     khach = [m["text"] for m in log if m["role"] == "khach"][-2:]
     truoc = next((m for m in reversed(log[:-1]) if m["role"] in ("bot", "shop")), None)
@@ -40,11 +48,12 @@ class RAGEngine(LLMEngine):
         self.phuong_phap = (f"RAG {self.model}: tìm đoạn tài liệu shop liên quan (BM25 + embedding) "
                             "→ đưa vào prompt → LLM tự trả lời")
         self.prompt = nap_prompt_rag()
-        self.kho = Kho(url=self.url)
+        self.tim_kiem = TimKiem()
         self.doan_vua_tim: list = []  # để xem / chấm: lần gọi gần nhất đã lấy những mục nào
 
     def _messages(self, log: list[dict]) -> list[dict]:
-        self.doan_vua_tim = self.kho.tim(cau_tim(log[-SO_LUOT_NGU_CANH:]))
+        """Bước 6 → 7 → 8 → 9. Bước 10 (gọi LLM với các message này) là LLMEngine.goi()."""
+        self.doan_vua_tim = self.tim_kiem.tim(cau_tim(log[-SO_LUOT_NGU_CANH:]))
         tai_lieu = "\n\n".join(d.noi_dung for d in self.doan_vua_tim)
         msgs = super()._messages(log)
         msgs[0] = {"role": "system", "content": f"{self.prompt}\n\n# ĐOẠN TÀI LIỆU NỘI BỘ\n{tai_lieu}"}

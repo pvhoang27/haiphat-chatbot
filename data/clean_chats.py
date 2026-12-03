@@ -134,6 +134,13 @@ def main() -> None:
             latest[c["id"]] = c
     convs = [convert(c) for c in latest.values()]
     convs = [c for c in convs if c]
+    # gộp: hội thoại có trong bản sạch cũ mà file thô hiện tại chưa có (crawl dở / file thô mất) → giữ lại
+    if OUT.exists():
+        moi = {c["id"] for c in convs}
+        cu_giu = [c for c in (json.loads(l) for l in OUT.open() if l.strip()) if c["id"] not in moi]
+        if cu_giu:
+            print(f"(giữ thêm {len(cu_giu)} hội thoại từ bản sạch cũ mà file thô chưa có)")
+            convs += cu_giu
     # an toàn: file thô bị thiếu / hỏng → KHÔNG ghi đè bản sạch đang có
     if OUT.exists() and "--force" not in sys.argv:
         cu = sum(1 for l in OUT.open() if l.strip())

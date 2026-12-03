@@ -92,6 +92,8 @@ class LLMEngine:
         # xã giao / ý định bot tự xử lý được (không kèm câu hỏi lạ) → không cần người
         if h.y_dinh == "xa_giao":
             h.can_nguoi = False
+            if ex.hoi_gia:  # "ừ t muốn mua bạt": model nhỏ hay xếp là xã giao → thực chất muốn mua / hỏi giá
+                h.y_dinh = "hoi_gia"
         # ngoài phạm vi / phàn nàn → luôn cần người
         if h.y_dinh in ("hoi_ngoai_pham_vi", "phan_nan"):
             h.can_nguoi = True

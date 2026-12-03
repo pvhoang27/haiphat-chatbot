@@ -1,0 +1,2 @@
+{ "name": "haiphat-ui-test", "private": true, "type": "module",
+  "scripts": { "test": "node ui_test.mjs" }, "devDependencies": { "jsdom": "24.1.3" } }

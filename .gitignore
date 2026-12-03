@@ -31,3 +31,7 @@ outputs/
 __pycache__/
 *.egg-info/
 .pytest_cache/
+
+# test giao diện
+node_modules/
+package-lock.json

@@ -181,6 +181,27 @@ function render(v) {
   renderInfo(v.don);
 }
 
+function renderInfo(d) {
+  if (!d) { $("info").innerHTML = ""; return; }
+  const p = d.payload;
+  const tams = d.tams.map((t, i) =>
+    `<div>${i + 1}. ${esc(t.loai || "<chưa chọn loại>")} ${t.ngang}×${t.cao}m${t.qty > 1 ? " ×" + t.qty : ""}${t.lon ? (t.chia === null ? " · chưa chọn chia" : t.chia ? " · chia 2 bộ" : " · nguyên 1 bộ") : ""}</div>`).join("") || '<div class="hint">—</div>';
+  $("info").innerHTML = `
+    <h2>Đơn hàng</h2>${tams}
+    <div class="kv" style="margin-top:8px">
+      <span>Tiền bạt</span><span>${money(p.tien_hang)}</span>
+      <span>Phụ kiện</span><span>${p.phu_kien} bộ</span>
+      <span>Ship</span><span>miễn phí</span>
+    </div>
+    <div class="big" style="margin-top:6px">${money(p.tong_tien)}</div>
+    <h2>Người nhận</h2>
+    <div class="kv"><span>Tên</span><span>${esc(p.ten) || "—"}</span><span>SĐT</span><span>${esc(p.sdt) || "—"}</span>
+      <span>Địa chỉ</span><span>${esc(p.dia_chi) || "—"}</span><span>Ghi chú</span><span>${esc(p.ghi_chu) || "—"}</span></div>
+    <h2>Còn thiếu</h2>
+    ${d.thieu.length ? `<div class="miss">${d.thieu.map(esc).join(" · ")}</div>` : '<div class="tag ok">Đủ — gửi sheet được</div>'}
+  `;
+}
+
 async function napGoiY(v, lamLai) {
   const key = v.khach + "|" + v.can_nguoi;
   const hien = (d) => {
@@ -209,7 +230,10 @@ async function send(role, text) {
   if (!cur) { alert("Chọn hoặc thêm khách trước"); return; }
   if (!text || dangGui) return;
   dangGui = true;
-  if (tuO) $("text").value = "";                 // xoá ô ngay khi bấm gửi
+  if (tuO) {                                      // xoá ô ngay khi bấm gửi
+    $("text").value = "";
+    setTimeout(() => { if ($("text").value.trim() === text) $("text").value = ""; }, 60);  // bộ gõ tiếng Việt có thể chèn lại chữ
+  }
   if ($("chat").querySelector(".empty")) $("chat").innerHTML = "";
   if (role === "khach" || role === "shop") {      // hiện ngay tin vừa gửi, không đợi bot
     const b = document.createElement("div");

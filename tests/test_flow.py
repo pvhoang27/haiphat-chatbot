@@ -157,23 +157,6 @@ def test_chon_engine():
         get_engine("khong-co")
 
 
-def test_llm_sua_mau_thuan():
-    """Lớp sửa đầu ra LLM (không cần chạy Ollama)."""
-    from chatbot.engines.hybrid.engine import HybridEngine
-    from chatbot.engines.hybrid.schema import HieuTin
-    sua = HybridEngine.sua_mau_thuan
-    # "Tư vấn bạt cuốn…" model xếp nhầm "hỏi thông tin" không FAQ → là hỏi giá, không cần người
-    h = sua(HieuTin(y_dinh="hoi_thong_tin_san_pham", can_nguoi=False, ly_do="x"), extract("Tư vấn bạt cuốn che nắng mưa"))
-    assert h.y_dinh == "hoi_gia" and not h.can_nguoi
-    # hỏi thông tin lạ, không FAQ, không hỏi giá → cần người
-    h = sua(HieuTin(y_dinh="hoi_thong_tin_san_pham", can_nguoi=False, ly_do="x"), extract("bạt này có chống cháy không"))
-    assert h.can_nguoi
-    # xã giao không bao giờ cần người; kích thước lặp bị gộp
-    h = sua(HieuTin(y_dinh="xa_giao", can_nguoi=True, ly_do="x",
-                    kich_thuoc=[{"ngang": 9, "cao": 1.6}, {"ngang": 9, "cao": 1.6, "so_tam": 2}]), extract("ok"))
-    assert not h.can_nguoi and len(h.kich_thuoc) == 1
-
-
 def test_loi_luat_do_llm_phat_hien():
     """Các lỗi phương pháp luật lộ ra khi so với LLM trên Kaggle (v0.2)."""
     assert extract("cao3mx10m dài giá bao nhiều").sizes[0][:2] == (10, 3)      # không đọc ngược chiều
@@ -228,3 +211,18 @@ def test_llm_thuan_can_nguoi_va_loi_khong_quay_ve_luat(monkeypatch):
     s = Session()
     out = tra_loi_khach(s, "Giá bao nhiêu", E.LLMEngine())                    # luật trả lời được câu này,
     assert out[0].startswith(T.CAN_NGUOI) and "không quay về luật" in out[0]  # nhưng LLM thuần KHÔNG dùng luật
+
+
+def test_routing_cau_de_dung_luat_cau_kho_dung_llm_thuan(monkeypatch):
+    from chatbot.engines.llm import engine as E
+    from chatbot.engines.routing import RoutingEngine
+    goi = []
+    monkeypatch.setattr(E.requests, "post", lambda url, json, timeout: (goi.append(1), _FakeResp(
+        {"tra_loi": ["Dạ để em kiểm tra lại rồi báo anh/chị ạ."], "can_nguoi": False}))[1])
+    r, s = RoutingEngine(), Session()
+    out = tra_loi_khach(s, "cao 3 ngang 4 xám", r)                 # câu dễ → luật, không gọi LLM
+    assert r.last_route == "luat" and not goi and "420.000 đồng" in out[0]
+    out = tra_loi_khach(s, "cái này treo ngược lên trần được không shop", r)   # câu lạ → LLM thuần
+    assert r.last_route == "llm" and goi and out == ["Dạ để em kiểm tra lại rồi báo anh/chị ạ."]
+    out = tra_loi_khach(s, "có giảm giá không", r)                 # chủ đề nhạy cảm → luật chuyển người
+    assert r.last_route == "luat" and out[0].startswith(T.CAN_NGUOI)

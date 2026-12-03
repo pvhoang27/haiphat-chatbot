@@ -3,7 +3,8 @@
 Chatbot **hỗ trợ nhân viên sale**: dán tin khách → bot soạn sẵn câu trả lời, người bấm gửi.
 Lõi nghiệp vụ `haiphat_core` (giá, quy tắc, tin cố định) **không nằm trong repo** — nó ở folder `../haiphat-core` trên máy, dùng chung với `../haiphat-agent`.
 
-Chatbot hybrid: **code giữ quy tắc** (giá, chia bộ, tin cố định, quy trình chốt đơn) — LLM chỉ là tuỳ chọn để tách tên/địa chỉ.
+So sánh **3 phương pháp** cho bot hiểu và trả lời khách: **1. Luật** · **2. LLM thuần** · **3. Routing** (luật + LLM).
+Mọi phương pháp dùng chung lớp HITL: câu khó / không chắc → dừng lại hỏi người thật, không bịa.
 Nghiệp vụ gốc: `txt chat bot sale bạt.txt`.
 
 ## Chạy
@@ -23,15 +24,14 @@ Lệnh nội bộ (nút **Lệnh** hoặc nút nhanh): `bl` · `kl` / `kl 4x2 1 
 
 ## Các phương pháp (engine)
 
-Mỗi phương pháp "hiểu tin khách" là 1 **thư mục riêng** trong `chatbot/engines/` (có README riêng), cùng giao diện `base.py`.
-Quy trình chốt đơn (`chatbot/state.py`) dùng chung. Chọn bằng `CHATBOT_ENGINE` trong `.env`.
+Mỗi phương pháp là 1 **thư mục riêng** trong `chatbot/engines/` (có README riêng). Chọn ngay trên giao diện
+(ô chọn phương pháp) hoặc mặc định bằng `CHATBOT_ENGINE` trong `.env`.
 
-| Engine | Phương pháp | Trạng thái | Tag |
+| # | Engine | Phương pháp | Trạng thái |
 |---|---|---|---|
-| `rules` | Thuần luật: regex + vốn từ + guardrail hỏi người thật (không LLM) | ✅ xong | `v0.1-rule-based` |
-| `llm` | Prompt Engineering + Structured Output + Few-shot (Ollama, Qwen) | ✅ xong | `v0.2-llm` |
-| `hybrid` | Routing: luật trước, LLM khi luật không chắc | ⏳ tiếp theo | |
-| `rag` | RAG + Embedding + Hybrid Search | ⏳ | |
+| 1 | `rules` | **Luật**: regex hiểu tin + câu viết sẵn + quy trình chốt đơn (không AI) | ✅ xong (`v0.1-rule-based`) |
+| 2 | `llm` | **LLM thuần**: LLM tự hiểu, tự trả lời, tự tính tiền (không dùng luật) | ✅ code xong — chờ đo trên Kaggle |
+| 3 | `routing` | **Routing**: câu dễ → luật, câu khó → LLM thuần, không trả lời được → người | ✅ code xong — chờ đo trên Kaggle |
 
 So sánh các engine trên tin khách thật: `.venv/bin/python eval/compare.py`
 

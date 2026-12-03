@@ -7,7 +7,6 @@ from __future__ import annotations
 import os
 
 from .base import Engine
-from .hybrid import HybridEngine
 from .llm import LLMEngine
 from .routing import RoutingEngine
 from .rules import RulesEngine
@@ -15,8 +14,7 @@ from .rules import RulesEngine
 ENGINES: dict[str, type] = {
     "rules": RulesEngine,   # phương pháp 1 — thuần luật
     "llm": LLMEngine,       # phương pháp 2 — LLM thuần: LLM tự hiểu + tự trả lời, không dùng luật
-    "routing": RoutingEngine,  # phương pháp 3 — Routing: luật trước, câu khó mới hỏi LLM
-    "hybrid": HybridEngine, # LLM hiểu + luật kiểm chứng (bản trộn cũ v0.2-llm) — nền cho phương pháp 3 Routing
+    "routing": RoutingEngine,  # phương pháp 3 — Routing: luật trước, câu khó → LLM thuần
 }
 
 

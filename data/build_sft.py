@@ -38,6 +38,28 @@ SYSTEM = ("Bạn là trợ lý tư vấn bán hàng của một xưởng bạt c
           "không tự bịa giá hay chính sách.")
 
 TAG = re.compile(r"<(ANH|VIDEO|AUDIO|FILE)>")
+# Tin TỰ ĐỘNG của Facebook / Page (không phải người viết) → xoá khỏi câu trả lời VÀ khỏi ngữ cảnh (so trên chữ bỏ dấu)
+TU_DONG = re.compile("|".join([
+    r"ben minh xin loi vi phan hoi cham",           # tin tự gửi khi trả lời chậm
+    r"ban dang phan hoi binh luan cua nguoi",        # thông báo trả lời bình luận
+    r"da tra loi ve mot bai viet",
+    r"ban co thac mac nao can trao doi them voi chung toi",
+    r"cam on ban da lien he voi chung toi",          # trả lời tự động khi khách nhắn ngoài giờ
+    r"auto-label added|lead stage set to",
+    r"tac nhan ai se phan hoi",
+    r"da goi cho ban\.?$|ban da bo lo mot cuoc goi",
+    r"hom nay shop giam \d+%",                      # tin khuyến mãi gửi hàng loạt (bot không được tự hứa giảm giá)
+]))
+# Nhóm câu trả lời (để cân bằng dữ liệu: không để 1 nhóm như "báo giá" chiếm gần hết)
+NHOM = [
+    ("bao_gia", r"tong (cong|don)?:|tien bat:|dien tich"),
+    ("chot_don", r"dia chi|so dien thoai|ten nguoi nhan|len don"),
+    ("gioi_thieu_gia", r"35\.?000 dong/m"),
+    ("hoi_so_do", r"so do|chieu ngang|chieu cao"),
+    ("lap_dat", r"lap|phi 60|phi 27|\bong\b|puly|day keo|video"),
+    ("loai_bat", r"bat xam|trong suot|ca ?ro|\bmau\b|loai"),
+    ("giao_hang", r"ship|giao|van chuyen"),
+]
 # Câu trả lời không nên cho model học: cộc, trêu khách, giục mua, lửng lơ
 TE = [
     (r"\banh doc di\b|\bchi doc di\b|\bdoc di\b", "giục khách tự đọc"),
@@ -58,12 +80,22 @@ def norm(s: str) -> str:
     return re.sub(r"\s+", " ", s).strip()
 
 
+def bo_tu_dong(text: str) -> str:
+    """Xoá các dòng là tin tự động (dùng cho cả ngữ cảnh lẫn câu trả lời)."""
+    return "\n".join(l for l in text.split("\n") if not TU_DONG.search(bo_dau(norm(l))))
+
+
+def nhom_cau(t: str) -> str:
+    a = bo_dau(t)
+    return next((ten for ten, pat in NHOM if re.search(pat, a)), "khac")
+
+
 def loc_dong(tra_loi: str) -> tuple[str, list[str]]:
-    """1 lượt shop thường gộp nhiều tin liền nhau (báo giá + "anh mua không ạ"). Bỏ DÒNG tệ, giữ phần tốt."""
+    """1 lượt shop thường gộp nhiều tin liền nhau (báo giá + "anh mua không ạ"). Bỏ DÒNG tệ / tự động, giữ phần tốt."""
     giu, bo = [], []
     for line in tra_loi.split("\n"):
         a = bo_dau(norm(line))
-        ten = next((t for pat, t in TE if re.search(pat, a)), None)
+        ten = "tin tự động" if TU_DONG.search(a) else next((t for pat, t in TE if re.search(pat, a)), None)
         (bo.append(ten) if ten else giu.append(line))
     return "\n".join(giu), bo
 
@@ -90,7 +122,11 @@ def lam_dep(tra_loi: str) -> str:
     t = re.sub(r"đồng\s+1\s+(mét vuông|m2|m²)", "đồng/m²", t)
     t = re.sub(r"đồng\s*/?\s*1?\s*bộ", "đồng/bộ", t)
     t = re.sub(r"[ \t]+", " ", t)
-    return "\n".join(l.strip() for l in t.split("\n") if l.strip())
+    dong = []
+    for l in (x.strip() for x in t.split("\n")):
+        if l and not (dong and norm(l) == norm(dong[-1])):  # bỏ dòng trống + dòng lặp liền nhau (gửi 2 lần)
+            dong.append(l)
+    return "\n".join(dong)
 
 
 def khoa_trung(t: str) -> str:
@@ -140,10 +176,16 @@ def main() -> None:
                 continue
             msgs = [{"role": "system", "content": SYSTEM}]
             for u in ngu_canh:
-                msgs.append({"role": "user" if u["role"] == "khach" else "assistant", "content": u["text"]})
+                txt = bo_tu_dong(u["text"]).strip()
+                if txt:
+                    msgs.append({"role": "user" if u["role"] == "khach" else "assistant", "content": txt})
+            if len(msgs) < 2 or msgs[-1]["role"] != "user":  # tin khách ngay trước chỉ là tin tự động
+                loai.append([c["id"][-6:], turns[i - 1]["text"], t["text"], "tin khách là tin tự động"])
+                continue
             msgs.append({"role": "assistant", "content": dap})
             phan = "test" if c["id"] in test_ids else "train"
-            giu[phan].append({"messages": msgs, "meta": {"hoi_thoai": c["id"][-6:], "chot_don": c["chot"]}})
+            giu[phan].append({"messages": msgs, "meta": {"hoi_thoai": c["id"][-6:], "chot_don": c["chot"],
+                                                         "nhom": nhom_cau(dap)}})
             xem.append([phan, int(c["chot"]), turns[i - 1]["text"], dap])
 
     OUT.mkdir(parents=True, exist_ok=True)
@@ -168,6 +210,8 @@ def main() -> None:
         f"{len(de_dac_thu)}/{len(de_thi)} tin đề là đặc thù, còn lại là câu chung chung)",
         f"- Mẫu giữ lại: **{n_train + n_test}** → train **{n_train}**, test **{n_test}**",
         f"- Mẫu từ hội thoại chốt đơn: {sum(m['meta']['chot_don'] for p in giu.values() for m in p)}",
+        "- Nhóm câu trả lời (train): " + ", ".join(
+            f"{k} {v}" for k, v in collections.Counter(m["meta"]["nhom"] for m in giu["train"]).most_common()),
         f"- Mẫu bị loại: **{len(loai)}**",
         f"- Dòng tệ đã cắt khỏi câu trả lời (câu vẫn giữ): {sum(dem_dong_bo.values())} — "
         + ", ".join(f"{k} {v}" for k, v in dem_dong_bo.most_common()), "",

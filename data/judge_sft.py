@@ -3,13 +3,15 @@
     python data/judge_sft.py --model qwen3:8b --workers 4
 
 Vào:  data/sft/train.jsonl, data/sft/test.jsonl         (từ data/build_sft.py)
-Ra:   data/sft_loc/train.jsonl, data/sft_loc/test.jsonl  — chỉ giữ mẫu tốt (đã xoá dòng tệ)
+Ra:   data/sft_loc/train.jsonl, data/sft_loc/test.jsonl  — chỉ giữ mẫu tốt (đã xoá dòng tệ); train đã CÂN BẰNG nhóm
       data/sft_loc/cham_diem.csv                         — từng mẫu: điểm, lỗi, dòng bị xoá, giữ/bỏ (mở bằng Excel)
       data/sft_loc/thong_ke.md
       data/sft_loc/cache.jsonl                           — kết quả đã chấm (chạy lại thì bỏ qua mẫu đã chấm)
 
-An toàn: LLM CHỈ được chỉ ra các dòng cần xoá (chép nguyên văn), KHÔNG được viết lại câu.
+An toàn: câu shop được ĐÁNH SỐ DÒNG; LLM chỉ trả SỐ các dòng cần xoá, KHÔNG được viết lại câu.
 Code tự xoá các dòng đó → giá tiền / thông tin trong câu shop không bao giờ bị LLM sửa.
+Cân bằng: mỗi nhóm câu trả lời (meta.nhom từ build_sft.py: bao_gia, chot_don, lap_dat…) giữ tối đa
+--toi-da-nhom mẫu train (ưu tiên điểm cao, rồi hội thoại chốt đơn) → model không chỉ học mỗi báo giá.
 """
 from __future__ import annotations
 
@@ -19,6 +21,7 @@ import csv
 import hashlib
 import json
 import os
+import random
 import re
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -36,16 +39,23 @@ LOI = Literal["ghi_chu_noi_bo", "hua_hen", "noi_ve_anh", "cot_loi", "lac_de", "s
 
 
 class ChamDiem(BaseModel):
-    diem: int = Field(ge=1, le=5, description="1 = rất tệ, 5 = mẫu rất tốt cho bot học")
+    # Thứ tự trường = thứ tự model viết: nhận xét trước → lỗi → số dòng xoá → điểm cuối cùng
+    ly_do: str = Field(description="nhận xét ngắn gọn, ≤ 20 từ")
     loi: list[LOI] = Field(default_factory=list)
-    cac_dong_bo: list[str] = Field(default_factory=list, description="chép NGUYÊN VĂN các dòng nên xoá")
-    giu: bool = Field(description="false nếu sau khi xoá các dòng trên, câu còn lại vẫn tệ / lạc đề / sai")
-    ly_do: str = Field(description="ngắn gọn, ≤ 15 từ")
+    dong_xoa: list[int] = Field(default_factory=list, description="SỐ THỨ TỰ các dòng nên xoá")
+    diem: int = Field(ge=1, le=5, description="điểm của phần CÒN LẠI sau khi xoá các dòng trên")
 
 
 PROMPT = """Bạn kiểm duyệt dữ liệu huấn luyện cho chatbot tư vấn bán bạt cuốn che nắng mưa.
 Bạn nhận: vài lượt hội thoại trước đó, TIN KHÁCH gần nhất, và CÂU TRẢ LỜI của nhân viên shop.
 Hãy đánh giá CÂU TRẢ LỜI có nên dùng làm mẫu cho bot học hay không.
+
+Thông tin ĐÚNG của shop (câu nói đúng các ý này là đúng, không phải hứa hẹn):
+- bạt xám / bạt trong suốt caro 35.000 đồng/m², bộ phụ kiện 240.000 đồng/bộ, miễn phí ship toàn quốc
+- giao hàng 3–5 ngày; tổng tiền = diện tích × 35.000 + số bộ phụ kiện × 240.000
+- không bán kèm ống: khách mua riêng thanh trên phi 60, thanh dưới phi 27 hoặc phi 21
+- có video hướng dẫn lắp đặt (link youtube), hàng tự lắp được; xin tên, SĐT, địa chỉ để lên đơn
+- <TEN>, <SDT>, <DIA_CHI>, <AN> là thông tin khách đã được che, coi như bình thường
 
 Các lỗi cần bắt:
 - ghi_chu_noi_bo: dòng ghi chú/viết tắt nội bộ không dành cho khách (vd "cao 2 ngang 4", tên khách gõ vội)
@@ -56,9 +66,11 @@ Các lỗi cần bắt:
 - sai_thong_tin: tính sai tiền, thông tin mâu thuẫn
 
 Quy tắc:
-- cac_dong_bo: chép NGUYÊN VĂN từng dòng (trong câu trả lời) nên xoá. Không viết lại, không sửa số.
-- giu = false nếu sau khi xoá các dòng đó, phần còn lại vẫn tệ, lạc đề hoặc sai thông tin.
-- diem: 5 = trả lời đúng ý, lịch sự, đầy đủ; 3 = dùng được; 1–2 = không nên học.
+- Câu trả lời đã được đánh số dòng [1], [2]… dong_xoa = danh sách SỐ các dòng có lỗi cần xoá
+  (dòng tốt thì giữ). Nếu chỉ vài dòng tệ thì xoá chúng, đừng hạ điểm cả câu.
+- diem chấm cho phần CÒN LẠI sau khi xoá: 5 = đúng ý, lịch sự, đầy đủ; 4 = tốt; 3 = dùng được;
+  1–2 = vẫn tệ / lạc đề / sai thông tin → không nên học.
+- Bỏ qua chuỗi "/no_think" nếu có — đó là lệnh hệ thống, KHÔNG phải nội dung của shop.
 Chỉ trả JSON."""
 
 
@@ -69,8 +81,10 @@ def norm(s: str) -> str:
 def hoi(url: str, model: str, mau: dict) -> ChamDiem | None:
     msgs = mau["messages"]
     ngu_canh = "\n".join(f"{'KHÁCH' if m['role'] == 'user' else 'SHOP'}: {m['content']}" for m in msgs[1:-2])
+    dong = msgs[-1]["content"].split("\n")
+    cau_so = "\n".join(f"[{i}] {d}" for i, d in enumerate(dong, 1))
     noi_dung = (f"NGỮ CẢNH:\n{ngu_canh or '(không có)'}\n\nTIN KHÁCH:\n{msgs[-2]['content']}\n\n"
-                f"CÂU TRẢ LỜI CỦA SHOP:\n{msgs[-1]['content']}")
+                f"CÂU TRẢ LỜI CỦA SHOP ({len(dong)} dòng):\n{cau_so}\n(hết câu trả lời)")
     for _ in range(2):
         try:
             r = requests.post(f"{url}/api/chat", timeout=180, json={
@@ -85,12 +99,27 @@ def hoi(url: str, model: str, mau: dict) -> ChamDiem | None:
 
 
 def ap_dung(cau: str, c: ChamDiem) -> tuple[str, list[str]]:
-    """Xoá đúng các dòng LLM chỉ ra (khớp nguyên văn, bỏ qua khoảng trắng/hoa thường). Không sửa gì khác."""
-    bo = {norm(x) for x in c.cac_dong_bo if norm(x)}
+    """Xoá đúng các dòng LLM chỉ ra theo SỐ DÒNG (số ngoài phạm vi bị bỏ qua). Không sửa gì khác."""
+    bo = set(c.dong_xoa)
     giu, da_bo = [], []
-    for line in cau.split("\n"):
-        (da_bo.append(line) if norm(line) in bo else giu.append(line))
+    for i, line in enumerate(cau.split("\n"), 1):
+        (da_bo.append(line) if i in bo else giu.append(line))
     return "\n".join(giu).strip(), da_bo
+
+
+def can_bang(maus: list[dict], toi_da: int) -> list[dict]:
+    """Mỗi nhóm giữ tối đa `toi_da` mẫu: ưu tiên điểm cao, rồi mẫu từ hội thoại chốt đơn, còn lại ngẫu nhiên (cố định)."""
+    rng = random.Random(42)
+    theo_nhom = collections.defaultdict(list)
+    for m in maus:
+        theo_nhom[m["meta"].get("nhom", "khac")].append(m)
+    ra = []
+    for ds in theo_nhom.values():
+        rng.shuffle(ds)
+        ds.sort(key=lambda m: (-m["meta"]["diem"], not m["meta"]["chot_don"]))
+        ra += ds[:toi_da]
+    rng.shuffle(ra)
+    return ra
 
 
 def main() -> None:
@@ -99,6 +128,7 @@ def main() -> None:
     ap.add_argument("--url", default=os.environ.get("OLLAMA_URL", "http://localhost:11434"))
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--diem-toi-thieu", type=int, default=3)
+    ap.add_argument("--toi-da-nhom", type=int, default=150, help="cân bằng: tối đa N mẫu train mỗi nhóm (0 = không)")
     ap.add_argument("--max", type=int, default=0, help="chỉ chấm N mẫu đầu mỗi phần (thử nhanh)")
     args = ap.parse_args()
 
@@ -124,7 +154,7 @@ def main() -> None:
                     f.write(json.dumps({"k": k, "v": cache[k]}, ensure_ascii=False) + "\n")
         return c
 
-    bang, tk = [], collections.Counter()
+    bang, tk, nhom_tk = [], collections.Counter(), {}
     loi_dem = collections.Counter()
     for phan in ("train", "test"):
         maus = [json.loads(l) for l in (SRC / f"{phan}.jsonl").open() if l.strip()]
@@ -140,7 +170,7 @@ def main() -> None:
             else:
                 loi_dem.update(c.loi)
                 sach, da_bo = ap_dung(cau, c)
-                ok = c.giu and c.diem >= args.diem_toi_thieu and len(sach) >= 8
+                ok = c.diem >= args.diem_toi_thieu and len(sach) >= 8
                 quyet = "giữ" if ok else "bỏ"
                 if ok:
                     m2 = json.loads(json.dumps(mau))
@@ -148,8 +178,13 @@ def main() -> None:
                     m2["meta"]["diem"] = c.diem
                     giu_lai.append(m2)
             tk[(phan, quyet)] += 1
-            bang.append([phan, quyet, c.diem if c else "", ", ".join(c.loi) if c else "",
-                         mau["messages"][-2]["content"], cau, " ⏎ ".join(da_bo), c.ly_do if c else ""])
+            bang.append([phan, mau["meta"].get("nhom", ""), quyet, c.diem if c else "", ", ".join(c.loi) if c else "",
+                         mau["messages"][-2]["content"], cau, " ⏎ ".join(da_bo), c.ly_do[:200] if c else ""])
+        nhom_truoc = collections.Counter(m["meta"].get("nhom", "khac") for m in giu_lai)
+        if phan == "train" and args.toi_da_nhom:
+            giu_lai = can_bang(giu_lai, args.toi_da_nhom)
+        nhom_sau = collections.Counter(m["meta"].get("nhom", "khac") for m in giu_lai)
+        nhom_tk[phan] = (nhom_truoc, nhom_sau)
         with (OUT / f"{phan}.jsonl").open("w") as f:
             for m in giu_lai:
                 f.write(json.dumps(m, ensure_ascii=False) + "\n")
@@ -157,14 +192,19 @@ def main() -> None:
 
     with (OUT / "cham_diem.csv").open("w", newline="", encoding="utf-8-sig") as f:
         w = csv.writer(f)
-        w.writerow(["phan", "quyet_dinh", "diem", "loi", "tin_khach", "cau_shop_goc", "dong_bi_xoa", "ly_do"])
+        w.writerow(["phan", "nhom", "quyet_dinh", "diem", "loi", "tin_khach", "cau_shop_goc", "dong_bi_xoa", "ly_do"])
         w.writerows(bang)
-    diem_dem = collections.Counter(r[2] for r in bang if r[2] != "")
+    diem_dem = collections.Counter(r[3] for r in bang if r[3] != "")
     lines = ["# Lọc dataset SFT bằng LLM", "", f"- Model chấm: **{args.model}** · giữ khi điểm ≥ {args.diem_toi_thieu}",
              *[f"- {p}: giữ **{tk[(p, 'giữ')]}**, bỏ {tk[(p, 'bỏ')]}, LLM lỗi {tk[(p, 'bỏ (LLM lỗi)')]}"
                for p in ("train", "test")], "",
              "| Điểm | Số mẫu |", "|---|---|", *[f"| {d} | {diem_dem[d]} |" for d in sorted(diem_dem)], "",
-             "| Lỗi LLM bắt được | Số lần |", "|---|---|", *[f"| {k} | {v} |" for k, v in loi_dem.most_common()]]
+             f"- Dòng bị LLM xoá: {sum(1 for r in bang if r[7])} mẫu có xoá dòng", "",
+             "| Lỗi LLM bắt được | Số lần |", "|---|---|", *[f"| {k} | {v} |" for k, v in loi_dem.most_common()], "",
+             f"## Cân bằng nhóm (train, tối đa {args.toi_da_nhom}/nhóm)", "",
+             "| Nhóm | Sau lọc | Sau cân bằng | Test |", "|---|---|---|---|",
+             *[f"| {k} | {v} | {nhom_tk['train'][1][k]} | {nhom_tk['test'][1][k]} |"
+               for k, v in nhom_tk["train"][0].most_common()]]
     (OUT / "thong_ke.md").write_text("\n".join(lines) + "\n")
     print("\n".join(lines))
 

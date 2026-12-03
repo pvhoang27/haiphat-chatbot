@@ -182,14 +182,30 @@ function renderInfo(d) {
   `;
 }
 
+let dangGui = false;
 async function send(role, text) {
+  const tuO = text === undefined;
   text = (text ?? $("text").value).trim();
   if (!cur) { alert("Chọn hoặc thêm khách trước"); return; }
-  if (!text) return;
+  if (!text || dangGui) return;
+  dangGui = true;
+  if (tuO) $("text").value = "";                 // xoá ô ngay khi bấm gửi
+  const cho = document.createElement("div");      // báo đang xử lý (LLM mất vài giây)
+  cho.className = "cmd"; cho.textContent = "⏳ bot đang đọc tin… (" + $("engine").selectedOptions[0].text + ")";
+  $("chat").appendChild(cho); $("chat").scrollTop = $("chat").scrollHeight;
+  document.querySelectorAll(".compose button").forEach((b) => b.disabled = true);
+  try {
   const v = await api("/api/msg", { method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ khach: cur, text, role, day: $("day").checked, engine: $("engine").value }) });
-  if (arguments.length < 2) $("text").value = "";
   render(v); loadList();
+  } catch (e) {
+    cho.textContent = "❌ lỗi: " + e.message;
+    if (tuO) $("text").value = text;               // gửi lỗi → trả lại chữ để gửi lại
+  } finally {
+    dangGui = false;
+    document.querySelectorAll(".compose button").forEach((b) => b.disabled = false);
+    $("text").focus();
+  }
 }
 
 $("sendK").onclick = () => send("khach");

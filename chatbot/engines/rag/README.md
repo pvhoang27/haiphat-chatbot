@@ -41,14 +41,15 @@ File để người duyệt bước 2–3 (`data/rag/`, chỉ trên máy): `tai_
 
 | Bước | Làm gì | File |
 |---|---|---|
-| 6. User Query | câu tìm = câu bot vừa nói + 2 tin khách gần nhất (khách trả lời "xám" thì phải biết bot vừa hỏi loại bạt) | `engine.py` `cau_tim()` |
+| 6. User Query | câu tìm = tin khách MỚI NHẤT + câu bot vừa nói (khách trả lời "xám" thì phải biết bot vừa hỏi loại bạt). Không ghép tin khách cũ: "tôi cần mua bạt" từng kéo mục Xác nhận đơn vào lượt sau | `engine.py` `cau_tim()` |
 | 7. Query Embedding | câu tìm → vector bằng CÙNG model bge-m3 | `retrieval.py` |
-| 8. Retrieval | **hybrid**: vector search trong ChromaDB + BM25 (từ khoá, bỏ dấu) → trộn **RRF**, luôn giữ hạng 1 của mỗi cách → top 4 đoạn; đoạn nhắc "MỤC 14" → kèm mục 14; tổng ≤ 7.500 ký tự. Embedding lỗi → chỉ BM25 | `retrieval.py` |
+| 8. Retrieval | **ngữ cảnh cố định** mục 5 (Giá) + 15 (Quy trình chốt đơn) luôn có + **hybrid** trên các mục còn lại: vector search trong ChromaDB + BM25 (từ khoá, bỏ dấu) → trộn **RRF**, luôn giữ hạng 1 của mỗi cách → top 3 đoạn; đoạn nhắc "MỤC 14" → kèm mục 14; phần tìm ≤ 6.000 ký tự. Embedding lỗi → chỉ BM25 | `retrieval.py` |
 | 9. Augmentation | prompt = `prompt_rag.md` (cách nói + cách dùng tài liệu + khuôn JSON) + các đoạn + hội thoại | `engine.py` `_messages()` |
 | 10. Generation | qwen3 qua Ollama → JSON `{tra_loi, can_nguoi, ly_do, don_hang}` (giống hệt PP2) | kế thừa `LLMEngine.goi()` |
 
-Ví dụ: bot vừa hỏi loại bạt, khách "cao 3 ngang 7" → "xám" → lấy mục 7 (báo giá), 2 (2 loại bạt), 3 (chia bộ),
-24 (loại bạt trong đơn) + 14 (tin cố định, vì mục 7 trỏ tới).
+Vì sao có **ngữ cảnh cố định**: demo lần 1, "cao 3 ngang 4 xám" lấy mục 3, 23 (Xác nhận đơn), 46 — **không có mục Giá**
+(câu khách không có chữ nào giống mục Giá) → LLM không tính được tiền, lại chép mẫu xác nhận đơn. Tin nào cũng cần
+giá + biết đang ở bước nào của quy trình → 2 mục này luôn đưa vào (~3.000 ký tự), RAG chỉ tìm phần còn lại.
 
 Khác PP2 **đúng một chỗ: prompt**. Còn lại giữ nguyên: LLM tự hiểu, tự trả lời, tự tính tiền, không dùng luật,
 HITL khi LLM báo cần người hoặc lỗi. → so PP2 với PP4 là thấy RAG giúp được bao nhiêu.
@@ -61,11 +62,11 @@ Chạy thử:
 Riêng tư (chỉ trên máy): `haiphat_core/tai_lieu_shop.txt`, `haiphat_core/prompt_rag.md`, `data/rag/`.
 Cài thêm: `pip install -e ".[rag]"` (chromadb) · `ollama pull bge-m3`.
 
-Thử tay phần tìm (13 câu, mỗi câu ghi sẵn mục đúng): **11/13 câu lấy được mục đúng.**
+Thử tay lúc đầu (13 câu, mỗi câu ghi sẵn mục đúng): 11/13 câu lấy được mục đúng.
 - BM25 bắt từ khoá ("phi 60", "ngang 7m"); embedding bắt nghĩa ("cửa hàng ở đâu" → mục 30 Shop/Đại lý, BM25 không ra).
 - RRF thuần để mục 30 (hạng 1 bên vector, không có bên BM25) bị các đoạn hạng vừa ở cả hai cách lấn → thêm luật
   "luôn giữ hạng 1 của mỗi cách tìm". Sau đó hằng số RRF 60 (chuẩn) hay 10 đều cho 11/13 → giữ 60.
-- ⚠️ 13 câu là quá ít để kết luận — cần bộ đánh giá phần tìm ~60 câu (Recall@4, MRR).
+- Đo chính thức: xem mục 4.
 
 ## 3. Ưu / nhược
 | Ưu | Nhược |
@@ -77,7 +78,24 @@ Thử tay phần tìm (13 câu, mỗi câu ghi sẵn mục đúng): **11/13 câu
 | Bước Clean che dữ liệu khách, bỏ phần nội bộ → prompt sạch | Luật Clean viết riêng cho tài liệu này — tài liệu đổi cách viết thì phải xem lại `da_lam_sach.csv` |
 
 ## 4. Kết quả đo
-**Tìm kiếm (laptop CPU):** indexing 58 đoạn ~60–70 s (1 lần); tìm ~0,1 s/tin; đúng mục 11/13 câu thử tay.
+**Phần tìm** — `eval/rag_tim.py` (không cần LLM, ~30 s): 74 câu khách thật (không lấy từ bộ đề 300 tin), mỗi câu gán
+các mục chứa thông tin trả lời (trừ mục cố định 5, 15). Nhãn do AI gán, chưa người duyệt — vài câu nhãn thiếu
+(vd "cho xem màu bạt" lấy mục 29 Câu hỏi lẻ — có câu mẫu về màu — nhưng nhãn chỉ ghi mục 2) → số thật có thể cao hơn.
+
+| Cách tìm (k = 3) | Hit@3 | Recall@3 | Precision@3 | MRR@10 |
+|---|---|---|---|---|
+| BM25 (từ khoá) | 58% | 40% | 25% | 0,49 |
+| Vector (bge-m3) | 66% | 48% | 32% | 0,62 |
+| **Hybrid (đang dùng)** | **76%** | **53%** | **33%** | **0,62** |
+
+→ Hybrid hơn từng cách riêng: BM25 và vector bắt được các câu khác nhau. Hit = ≥1 mục đúng trong 3 đoạn;
+Recall = % mục đúng lấy được; Precision = % mục lấy ra là đúng; MRR = 1/hạng của mục đúng đầu tiên.
+Chi tiết từng câu: `data/ket_qua/rag_tim.csv`. Indexing 58 đoạn ~60–70 s (1 lần); tìm ~0,1 s/tin.
+
+**Trả lời — thử tay qwen3:1.7b trên laptop** (sau khi thêm ngữ cảnh cố định + sửa prompt "cần người"):
+- "chào bạn" → "Dạ anh/chị cho em xin số đo chiều ngang và chiều cao ạ" ✅ (trước: ⚠️ cần người "Thiếu tên") — 33 s
+- "cao 3 ngang 4 xám" (sau khi bot xin số đo) → hỏi lại số đo, **không tính tiền** ❌ dù prompt đã có mục Giá — 57 s.
+  Lỗi giờ nằm ở model 1.7B (không làm theo được prompt dài), không còn ở phần tìm.
 
 **Trả lời (300 tin + nhãn, qwen3 4b/8b trên Kaggle):** chưa chạy → điền vào đây, đặt cạnh PP2.
 

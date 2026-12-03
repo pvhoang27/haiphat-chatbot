@@ -59,6 +59,7 @@ Chi tiết từng phương pháp và cách thêm phương pháp mới: [`chatbot
 - `chatbot/engines/` — các phương pháp hiểu tin khách (mỗi phương pháp 1 thư mục + README)
 - `chatbot/knowledge.py` — kho câu người thật đã dạy (`data/learned.jsonl`, chỉ trên máy)
 - `eval/compare.py` — so sánh các phương pháp trên tin khách thật
+- `eval/rag_tim.py` — chấm phần tìm của RAG (Hit@k, Recall@k, Precision@k, MRR)
 - `chatbot/state.py` — máy trạng thái: hỏi gì tiếp theo, không reset hội thoại, lệnh nội bộ
 - `chatbot/app.py` + `chatbot/web/index.html` — giao diện; phiên lưu ở `data/sessions.json`
 

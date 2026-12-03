@@ -9,6 +9,9 @@ Bước 8. Retrieval — HYBRID SEARCH, 2 cách tìm rồi trộn thứ hạng:
         · Trộn bằng RRF (Reciprocal Rank Fusion): điểm = Σ 1/(RRF_K + thứ hạng) → lấy TOP_K đoạn,
           luôn giữ hạng 1 của mỗi cách tìm
         · Kèm tham chiếu: đoạn nhắc "MỤC 14" → kèm mục 14 (nếu còn chỗ, tổng ≤ NGAN_SACH ký tự)
+        · NGỮ CẢNH CỐ ĐỊNH: mục 5 (Giá) + 15 (Quy trình chốt đơn) LUÔN có trong prompt, không tìm.
+          Lý do: câu khách như "cao 3 ngang 4 xám" không có chữ nào giống mục Giá → tìm không ra,
+          nhưng tin nào cũng cần giá + biết đang ở bước nào. Phần tìm chỉ xếp các mục CÒN LẠI.
         Ollama / embedding lỗi lúc tìm → chỉ dùng BM25 (vẫn trả lời được).
 
 Thử: python -m chatbot.engines.rag.retrieval "ngang 7m cao 3m bao nhiêu tiền"
@@ -25,8 +28,9 @@ import requests
 
 from .indexing import b4_embed, lay_kho
 
-TOP_K = 4            # số đoạn đưa vào prompt (chưa kể mục kèm theo tham chiếu)
-NGAN_SACH = 7500     # tổng ký tự tài liệu tối đa trong prompt (4 đoạn ~1.500 + chỗ cho 1 mục tham chiếu; ~3k token)
+MUC_CO_DINH = (5, 15)  # Giá + Quy trình chốt đơn: luôn đưa vào prompt (~3.000 ký tự)
+TOP_K = 3            # số đoạn TÌM được đưa vào prompt (chưa kể mục cố định + mục kèm theo tham chiếu)
+NGAN_SACH = 6000     # ký tự tối đa cho phần TÌM được (3 đoạn ~1.500 + chỗ cho 1 mục tham chiếu)
 SO_UNG_VIEN = 20     # mỗi cách tìm lấy 20 ứng viên trước khi trộn
 RRF_K = 60           # hằng số RRF chuẩn (đã giữ hạng 1 mỗi cách tìm nên không cần chỉnh nhỏ — 60 hay 10 đều 11/13 câu thử)
 
@@ -78,20 +82,35 @@ class TimKiem:
         g = self.col.get(include=["documents", "metadatas"])
         self.doan = [KetQua(i, m["muc"], m["ten"], d) for i, d, m in zip(g["ids"], g["documents"], g["metadatas"])]
         self.theo_id = {d.id: d for d in self.doan}
+        self.co_dinh = [KetQua(d.id, d.muc, d.ten, d.noi_dung, 0.0, "cố định") for d in self.doan
+                        if d.muc in MUC_CO_DINH]
+        id_co_dinh = {d.id for d in self.co_dinh}
+        self.tim_trong = [i for i, d in enumerate(self.doan) if d.id not in id_co_dinh]  # chỉ tìm mục còn lại
         self.bm25 = BM25([tach_tu(d.noi_dung) for d in self.doan])
 
     def tim(self, cau: str, top_k: int = TOP_K) -> list[KetQua]:
+        """Ngữ cảnh đưa vào prompt = mục cố định + các đoạn tìm được."""
+        return self.co_dinh + self.chi_tim(cau, top_k)
+
+    def chi_tim(self, cau: str, top_k: int = TOP_K, cach: str = "hybrid",
+                kem_tham_chieu: bool = True) -> list[KetQua]:
+        """Chỉ phần TÌM (bước 7–8), không gồm mục cố định — dùng để chấm metric phần tìm.
+        cach = "hybrid" | "vector" | "bm25" (để so sánh từng cách tìm)."""
         bang: dict[str, list[str]] = {}
+        id_co_dinh = {d.id for d in self.co_dinh}
         # Bước 7 + 8a: vector search trong ChromaDB
         try:
+            if cach == "bm25":
+                raise ValueError("chỉ dùng BM25")
             q_vec = b4_embed([cau])[0]
-            kq = self.col.query(query_embeddings=[q_vec], n_results=SO_UNG_VIEN)
-            bang["vector"] = kq["ids"][0]
+            kq = self.col.query(query_embeddings=[q_vec], n_results=SO_UNG_VIEN + len(id_co_dinh))
+            bang["vector"] = [i for i in kq["ids"][0] if i not in id_co_dinh][:SO_UNG_VIEN]
         except (requests.RequestException, KeyError, ValueError):
             pass
         # Bước 8b: BM25
         d = self.bm25.diem(tach_tu(cau))
-        bang["bm25"] = [self.doan[i].id for i in sorted(range(len(d)), key=lambda i: -d[i])[:SO_UNG_VIEN] if d[i] > 0]
+        if cach != "vector":
+            bang["bm25"] = [self.doan[i].id for i in sorted(self.tim_trong, key=lambda i: -d[i])[:SO_UNG_VIEN] if d[i] > 0]
         # Bước 8c: trộn RRF
         rrf: Counter = Counter()
         nguon: dict[str, list[str]] = {}
@@ -108,7 +127,7 @@ class TimKiem:
             s = rrf[i]
             k = self.theo_id[i]
             chon.append(KetQua(k.id, k.muc, k.ten, k.noi_dung, round(s, 4), "+".join(nguon[i])))
-        return self._kem_tham_chieu(chon)
+        return self._kem_tham_chieu(chon) if kem_tham_chieu else chon
 
     def _kem_tham_chieu(self, chon: list[KetQua]) -> list[KetQua]:
         """Bước 8d: đoạn nào nhắc "MỤC 14" thì kèm mục 14 (nếu chưa có và còn ngân sách ký tự)."""
@@ -117,7 +136,7 @@ class TimKiem:
             if tong + len(d.noi_dung) <= NGAN_SACH:
                 ra.append(d)
                 tong += len(d.noi_dung)
-        da_co = {d.id for d in ra}
+        da_co = {d.id for d in ra} | {d.id for d in self.co_dinh}
         for d in list(ra):
             for so in map(int, re.findall(r"MỤC (\d+)", d.noi_dung)):
                 for t in (x for x in self.doan if x.muc == so):

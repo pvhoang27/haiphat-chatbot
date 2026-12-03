@@ -3,9 +3,9 @@
 10 bước, theo 2 giai đoạn:
   GIAI ĐOẠN 1 — INDEXING (indexing.py): 1 Load · 2 Clean · 3 Chunking · 4 Embedding · 5 Store (ChromaDB)
   GIAI ĐOẠN 2 — RETRIEVAL & GENERATION:
-    6  User Query      — cau_tim(): tin khách + ngữ cảnh ngắn                          (file này)
+    6  User Query      — cau_tim(): tin khách mới nhất + câu bot vừa nói               (file này)
     7  Query Embedding — câu tìm → vector bge-m3                                       (retrieval.py)
-    8  Retrieval       — hybrid: vector search ChromaDB + BM25, trộn RRF, kèm tham chiếu (retrieval.py)
+    8  Retrieval       — mục cố định (Giá, Quy trình) + hybrid: vector ChromaDB + BM25, RRF (retrieval.py)
     9  Augmentation    — ghép prompt_rag.md + các đoạn tìm được + hội thoại             (file này)
     10 Generation      — LLM (Ollama) sinh JSON TraLoi                                  (kế thừa LLMEngine)
 
@@ -29,15 +29,16 @@ def nap_prompt_rag() -> str:
 
 
 def cau_tim(log: list[dict]) -> str:
-    """Bước 6 — User Query. Câu dùng để tìm tài liệu: 2 tin khách gần nhất + câu bot/shop vừa nói trước đó
-    (khách trả lời "xám" thì phải biết bot vừa hỏi loại bạt)."""
-    khach = [m["text"] for m in log if m["role"] == "khach"][-2:]
+    """Bước 6 — User Query. Câu dùng để tìm tài liệu = tin khách MỚI NHẤT + câu bot/shop vừa nói ngay trước
+    (khách trả lời "xám" thì phải biết bot vừa hỏi loại bạt). Không ghép tin khách cũ hơn: ý định cũ
+    ("tôi cần mua bạt") sẽ kéo sai mục vào lượt sau."""
+    khach = next((m["text"] for m in reversed(log) if m["role"] == "khach"), "")
     truoc = next((m for m in reversed(log[:-1]) if m["role"] in ("bot", "shop")), None)
     tin_truoc = ""
     if truoc:
         t = truoc["text"]
         tin_truoc = " ".join(x for x in t if not x.startswith(("⚠️", "✅"))) if isinstance(t, list) else t
-    return "\n".join([tin_truoc[:300], *khach]).strip()
+    return "\n".join([tin_truoc[-200:], khach]).strip()
 
 
 class RAGEngine(LLMEngine):

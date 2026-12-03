@@ -4,10 +4,12 @@
 
 Ra:
   data/clean/chats.jsonl        mỗi dòng 1 hội thoại: {id, chot, turns:[{role: khach|shop, text}]}
+  data/clean/messages.csv       mỗi dòng 1 lượt tin (mở bằng Excel/LibreOffice để xem, lọc, gán nhãn)
   tests/real_messages.jsonl     ~300 tin khách (đã ẩn thông tin) để đo độ chính xác extractor
 """
 from __future__ import annotations
 
+import csv
 import json
 import random
 import re
@@ -122,22 +124,48 @@ def convert(conv: dict) -> dict | None:
 
 def main() -> None:
     OUT.parent.mkdir(parents=True, exist_ok=True)
-    convs = [convert(json.loads(l)) for l in RAW.open() if l.strip()]
+    latest: dict[str, dict] = {}  # crawler ghi thêm bản mới khi hội thoại có tin mới → giữ bản cuối
+    for line in RAW.open():
+        if line.strip():
+            try:
+                c = json.loads(line)
+            except json.JSONDecodeError:
+                continue  # dòng hỏng → bỏ qua
+            latest[c["id"]] = c
+    convs = [convert(c) for c in latest.values()]
     convs = [c for c in convs if c]
+    # an toàn: file thô bị thiếu / hỏng → KHÔNG ghi đè bản sạch đang có
+    if OUT.exists() and "--force" not in sys.argv:
+        cu = sum(1 for l in OUT.open() if l.strip())
+        if len(convs) < cu * 0.9:
+            raise SystemExit(f"Dừng: file thô chỉ cho {len(convs)} hội thoại, ít hơn bản sạch hiện có ({cu}). "
+                             f"Kiểm tra data/raw/chats.jsonl (hoặc chạy với --force).")
     with OUT.open("w") as f:
         for c in convs:
             f.write(json.dumps(c, ensure_ascii=False) + "\n")
 
-    msgs = [t["text"] for c in convs for t in c["turns"] if t["role"] == "khach" and len(t["text"]) > 1]
-    random.seed(0)
-    sample = random.sample(msgs, min(300, len(msgs)))
-    with TEST_OUT.open("w") as f:
-        for m in sample:
-            f.write(json.dumps({"text": m}, ensure_ascii=False) + "\n")
+    with (OUT.parent / "messages.csv").open("w", newline="", encoding="utf-8-sig") as f:  # utf-8-sig: Excel đọc đúng tiếng Việt
+        w = csv.writer(f)
+        w.writerow(["hoi_thoai", "chot_don", "luot", "ai_noi", "noi_dung"])
+        for i, c in enumerate(convs, 1):
+            for j, t in enumerate(c["turns"], 1):
+                w.writerow([i, int(c["chot"]), j, t["role"], t["text"]])
+
+    # Bộ đề 300 tin CỐ ĐỊNH để so sánh các phương pháp qua thời gian — chỉ tạo lại khi gọi với --resample
+    if TEST_OUT.exists() and "--resample" not in sys.argv:
+        sample = [json.loads(l)["text"] for l in TEST_OUT.open() if l.strip()]
+        print(f"(giữ nguyên bộ đề {TEST_OUT.name}: {len(sample)} tin — muốn bốc lại: thêm --resample)")
+    else:
+        msgs = [t["text"] for c in convs for t in c["turns"] if t["role"] == "khach" and len(t["text"]) > 1]
+        random.seed(0)
+        sample = random.sample(msgs, min(300, len(msgs)))
+        with TEST_OUT.open("w") as f:
+            for m in sample:
+                f.write(json.dumps({"text": m}, ensure_ascii=False) + "\n")
 
     n_turn = sum(len(c["turns"]) for c in convs)
     print(f"{len(convs)} hội thoại, {n_turn} lượt, {sum(c['chot'] for c in convs)} hội thoại chốt đơn")
-    print(f"→ {OUT}\n→ {TEST_OUT} ({len(sample)} tin khách)")
+    print(f"→ {OUT}\n→ {OUT.parent / 'messages.csv'}\n→ {TEST_OUT} ({len(sample)} tin khách)")
 
 
 if __name__ == "__main__":

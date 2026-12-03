@@ -25,7 +25,22 @@ Chạy: `.venv/bin/python eval/compare.py` (trên tin khách thật, chỉ có t
 | llm · qwen3:4b | 80% | 14% | 6% | 0,87 | Kaggle T4 — **cân bằng nhất** |
 | llm · qwen3:8b | 77% | 18% | 6% | 1,15 | Kaggle T4 — trùng 4b 90% |
 
-Chưa có bộ nhãn chuẩn → chưa có cột "% đúng". Chi tiết từng phương pháp: README trong thư mục của nó.
+### Chấm điểm trên bộ nhãn (150 tin, 14 tin cần người) — `eval/score.py`
+
+Lớp "cần người": **Recall** = bắt được bao nhiêu % câu thật sự cần người (bỏ sót = bot tự trả lời bậy — nguy hiểm nhất);
+**Precision** = trong các lần chuyển người, bao nhiêu % là đúng (thấp = làm phiền nhân viên).
+
+| Phương pháp | Precision | Recall | F1 | Bỏ sót |
+|---|---|---|---|---|
+| rules (hiện tại) | 43% | 64% | 0,51 | 5/14 |
+| llm · qwen3:1.7b | 10% | 43% | 0,16 | 8/14 |
+| llm · **qwen3:4b** | **55%** | **79%** | **0,65** | **3/14** |
+| llm · qwen3:8b | 50% | 79% | 0,61 | 3/14 |
+
+Lưu ý: bộ nhãn nhỏ (14 tin dương → mỗi tin ≈ 7% recall), nhãn do AI gán theo `data/labels/HUONG_DAN.md`
+(chưa có người duyệt). Không sửa luật dựa trên chính bộ nhãn này (tránh "học tủ" đề thi).
+
+Chi tiết từng phương pháp: README trong thư mục của nó.
 
 ## Mỗi thư mục phương pháp gồm
 

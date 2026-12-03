@@ -1,7 +1,8 @@
 """Tải toàn bộ hội thoại Messenger của Page qua Graph API.
 
 Cấu hình trong .env: FB_PAGE_ID + (FB_PAGE_TOKEN hoặc FB_PAGES_JSON). KHÔNG in token ra màn hình.
-Chạy lại được: hội thoại đã tải sẽ được bỏ qua (resume).
+Chạy lại được (resume): hội thoại đã tải và chưa có tin mới → bỏ qua; có tin mới (updated_time đổi) → tải lại,
+ghi thêm 1 dòng mới (clean_chats.py chỉ lấy bản mới nhất của mỗi hội thoại).
 
     .venv/bin/python data/crawl_fb.py              # tải hết
     .venv/bin/python data/crawl_fb.py --max 20     # thử 20 hội thoại
@@ -83,22 +84,30 @@ def main() -> None:
 
     token = load_token()
     OUT.parent.mkdir(parents=True, exist_ok=True)
-    done: set[str] = set()
+    done: dict[str, str] = {}  # id → updated_time của bản đã lưu
     if OUT.exists():
-        done = {json.loads(l)["id"] for l in OUT.open() if l.strip()}
-    print(f"Page {PAGE_ID} — đã có {len(done)} hội thoại, tải tiếp…")
+        OUT.chmod(0o644)  # mở khoá ghi trong lúc tải (xong sẽ khoá lại chỉ-đọc)
+        for line in OUT.open():
+            if line.strip():
+                try:
+                    c = json.loads(line)
+                except json.JSONDecodeError:
+                    continue  # dòng hỏng (bị ngắt giữa chừng / sửa tay) → bỏ qua, hội thoại đó sẽ được tải lại
+                done[c["id"]] = c.get("updated_time", "")
+    print(f"Page {PAGE_ID} — đã có {len(done)} hội thoại, tải tiếp + cập nhật hội thoại có tin mới…")
 
     url = f"{GRAPH}/{PAGE_ID}/conversations"
     params = {"platform": "messenger", "fields": "id,updated_time,message_count,participants",
               "limit": 50, "access_token": token}
-    n_new = n_msg = n_seen = 0
+    n_new = n_upd = n_msg = n_seen = 0
     with OUT.open("a") as f:
         while url:
             data = graph(url, params)
             for conv in data.get("data", []):
                 n_seen += 1
-                if conv["id"] in done:
+                if conv["id"] in done and done[conv["id"]] == conv.get("updated_time", ""):
                     continue
+                cap_nhat = conv["id"] in done
                 try:
                     conv["messages"] = fetch_messages(conv["id"], token)
                 except RuntimeError as e:
@@ -106,16 +115,18 @@ def main() -> None:
                     continue
                 f.write(json.dumps(conv, ensure_ascii=False) + "\n")
                 f.flush()
-                n_new += 1
+                n_upd += cap_nhat
+                n_new += not cap_nhat
                 n_msg += len(conv["messages"])
-                if n_new % 25 == 0:
-                    print(f"  {n_new} hội thoại mới, {n_msg} tin")
-                if args.max and n_new >= args.max:
+                if (n_new + n_upd) % 25 == 0:
+                    print(f"  {n_new} mới, {n_upd} cập nhật, {n_msg} tin — đã duyệt {n_seen}")
+                if args.max and n_new + n_upd >= args.max:
                     url = None
                     break
             else:
                 url, params = data.get("paging", {}).get("next"), None
-    print(f"Xong: +{n_new} hội thoại, +{n_msg} tin (đã duyệt {n_seen}). File: {OUT}")
+    OUT.chmod(0o444)  # khoá chỉ-đọc: mở xem thoải mái, lỡ gõ nhầm cũng không lưu đè được
+    print(f"Xong: +{n_new} hội thoại mới, {n_upd} cập nhật, +{n_msg} tin (đã duyệt {n_seen}). File: {OUT}")
 
 
 if __name__ == "__main__":

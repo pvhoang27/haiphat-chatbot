@@ -10,6 +10,7 @@ Khi đã có file nhãn tests/labels.jsonl ({"text", "can_nguoi": true/false}) �
 from __future__ import annotations
 
 import json
+import re
 import sys
 import time
 from pathlib import Path
@@ -39,7 +40,8 @@ def run(engine_name: str, msgs: list[str]) -> dict:
 def main() -> None:
     names = sys.argv[1:] or list(ENGINES)
     msgs = [r["text"] for r in load("real_messages.jsonl")]
-    labels = {r["text"]: r["can_nguoi"] for r in load("labels.jsonl")}
+    norm = lambda s: re.sub(r"\s+", " ", s).strip()  # bỏ qua khác biệt xuống dòng (Excel/LibreOffice)
+    labels = {norm(r["text"]): r["can_nguoi"] for r in load("labels.jsonl")}
     if not msgs:
         raise SystemExit("Chưa có tests/real_messages.jsonl — chạy data/clean_chats.py trước")
     print(f"{len(msgs)} tin khách thật, {len(labels)} tin có nhãn\n")
@@ -49,7 +51,7 @@ def main() -> None:
         k, N = r["kq"], len(msgs)
         acc = ""
         if labels:
-            pairs = [(k[i] == "nguoi", labels[m]) for i, m in enumerate(msgs) if m in labels]
+            pairs = [(k[i] == "nguoi", labels[norm(m)]) for i, m in enumerate(msgs) if norm(m) in labels]
             acc = f"{sum(a == b for a, b in pairs) * 100 // max(len(pairs), 1)}%"
         print(f"{r['engine']:<10}{k.count('bot') * 100 // N:>9}%{k.count('nguoi') * 100 // N:>13}%"
               f"{k.count('canh_bao') * 100 // N:>9}%{r['ms']:>9.1f}{acc:>13}  {r['phuong_phap']}")

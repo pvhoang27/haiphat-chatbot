@@ -22,6 +22,8 @@ class RulesEngine:
                     or ex.phu_kien is not None or ex.khong_bat or ex.chia is not None or ex.so_tam)
 
     def chan_truoc(self, ex: Extracted, cho: str | None = None) -> str | None:
+        if ex.chu_de_can_nguoi and cho not in ("ten", "sdt", "dia_chi", "ghi_chu"):
+            return f"khách hỏi về {ex.chu_de_can_nguoi} — shop chưa có chính sách chính thức cho bot"
         # câu hỏi không khớp FAQ, và (có ≥2 từ lạ hoặc không hiểu gì) → ngoài phạm vi
         if ex.la_cau_hoi and not ex.faq and (len(ex.tu_la) >= 2 or not self.co_tin_hieu(ex)):
             return "khách hỏi câu bot chưa có câu trả lời chính thức"

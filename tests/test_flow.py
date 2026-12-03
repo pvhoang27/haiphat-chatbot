@@ -172,3 +172,16 @@ def test_llm_sua_mau_thuan():
     h = sua(HieuTin(y_dinh="xa_giao", can_nguoi=True, ly_do="x",
                     kich_thuoc=[{"ngang": 9, "cao": 1.6}, {"ngang": 9, "cao": 1.6, "so_tam": 2}]), extract("ok"))
     assert not h.can_nguoi and len(h.kich_thuoc) == 1
+
+
+def test_loi_luat_do_llm_phat_hien():
+    """Các lỗi phương pháp luật lộ ra khi so với LLM trên Kaggle (v0.2)."""
+    assert extract("cao3mx10m dài giá bao nhiều").sizes[0][:2] == (10, 3)      # không đọc ngược chiều
+    assert extract("Ngang 2.5m ca0 2,5m").sizes[0][:2] == (2.5, 2.5)           # gõ 0 thay o
+    assert extract("cao 5 m rộng 3 m rưỡi").sizes[0][:2] == (3.5, 5)            # "rưỡi" = ,5
+    for msg in ["Có giảm giá không", "Ngang 8m, cao 3m có giảm giá dùng thử ko",
+                "Nhận hàng kiểm tra rồi thanh toán đúng không", "có bảo hành không shop"]:
+        s, outs = run(msg)
+        assert _hoi_nguoi(outs[0]), msg
+    s, outs = run("Tính bao nhiêu 1 m vuông")
+    assert outs[0] == [T.GIOI_THIEU_GIA]

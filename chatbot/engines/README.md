@@ -10,16 +10,22 @@ Chọn phương pháp: `CHATBOT_ENGINE=<tên>` trong `.env`.
 | # | Thư mục | Phương pháp | Dùng LLM | Trạng thái | Tag |
 |---|---|---|---|---|---|
 | 1 | [`rules/`](rules/) | Thuần luật: regex + vốn từ + guardrail hỏi người thật | Không | ✅ xong | `v0.1-rule-based` |
-| 2 | [`llm/`](llm/) | Prompt Engineering + Structured Output + Few-shot (Ollama, Qwen) | Có | 🔨 đang làm — đo trên Kaggle (`notebooks/02_llm.ipynb`) | `v0.2-llm` |
-| 3 | `rag/` | RAG + Embedding + Hybrid Search + Corrective RAG | Có | ⏳ | `v0.3-rag` |
+| 2 | [`llm/`](llm/) | Prompt Engineering + Structured Output + Few-shot (Ollama, Qwen) | Có | ✅ xong — đo trên Kaggle (`notebooks/02_llm.ipynb`) | `v0.2-llm` |
+| 3 | `hybrid/` | Routing: luật trước, chỉ gọi LLM khi luật không chắc | Có | ⏳ tiếp theo | `v0.3-hybrid` |
+| 4 | `rag/` | RAG + Embedding + Hybrid Search + Corrective RAG | Có | ⏳ | `v0.4-rag` |
 
 ## So sánh kết quả
 
 Chạy: `.venv/bin/python eval/compare.py` (trên tin khách thật, chỉ có trên máy)
 
-| Phương pháp | Bot tự soạn | Chuyển người | ms/tin | % đúng (nhãn) |
-|---|---|---|---|---|
-| rules | 79% | 19% | 0,2 | chưa có nhãn |
+| Phương pháp | Bot tự soạn | Chuyển người | Cảnh báo | s/tin | Ghi chú |
+|---|---|---|---|---|---|
+| rules | 75% | 21% | 3% | 0,0001 | baseline, laptop |
+| llm · qwen3:1.7b | 48% | 47% | 5% | 0,90 | Kaggle T4 — quá dè dặt |
+| llm · qwen3:4b | 80% | 14% | 6% | 0,87 | Kaggle T4 — **cân bằng nhất** |
+| llm · qwen3:8b | 77% | 18% | 6% | 1,15 | Kaggle T4 — trùng 4b 90% |
+
+Chưa có bộ nhãn chuẩn → chưa có cột "% đúng". Chi tiết từng phương pháp: README trong thư mục của nó.
 
 ## Mỗi thư mục phương pháp gồm
 

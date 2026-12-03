@@ -29,7 +29,8 @@ Quy trình chốt đơn (`chatbot/state.py`) dùng chung. Chọn bằng `CHATBOT
 | Engine | Phương pháp | Trạng thái | Tag |
 |---|---|---|---|
 | `rules` | Thuần luật: regex + vốn từ + guardrail hỏi người thật (không LLM) | ✅ xong | `v0.1-rule-based` |
-| `llm` | Prompt Engineering + Structured Output + Few-shot (Ollama, Qwen) | 🔨 đang làm | |
+| `llm` | Prompt Engineering + Structured Output + Few-shot (Ollama, Qwen) | ✅ xong | `v0.2-llm` |
+| `hybrid` | Routing: luật trước, LLM khi luật không chắc | ⏳ tiếp theo | |
 | `rag` | RAG + Embedding + Hybrid Search | ⏳ | |
 
 So sánh các engine trên tin khách thật: `.venv/bin/python eval/compare.py`

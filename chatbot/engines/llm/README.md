@@ -63,14 +63,30 @@ Cache trên máy (`data/llm_cache.jsonl`) theo *model + prompt + tin* — đổi
 
 Sau khi thêm lớp sửa mâu thuẫn + kiểm chứng: cả 4 câu sai/thiếu ở trên đều cho câu trả lời đúng.
 
-**So sánh định lượng (300 tin, nhiều model): chạy `notebooks/02_llm.ipynb` trên Kaggle GPU** → điền vào đây.
+**So sánh định lượng — 300 tin khách thật, Kaggle GPU T4** (`notebooks/02_llm.ipynb`, Version 1):
 
-| Phương pháp | Bot tự soạn | Chuyển người | Cảnh báo | s/tin |
+| Phương pháp | Bot tự soạn | Chuyển người | Cảnh báo | s/tin (T4) |
 |---|---|---|---|---|
-| rules | 79% | 19% | 1% | 0,0002 |
-| qwen3:1.7b | | | | |
-| qwen3:4b | | | | |
-| qwen3:8b | | | | |
+| rules | 75% | 21% | 3% | 0,0001 |
+| qwen3:1.7b | 48% | **47%** | 5% | 0,90 |
+| qwen3:4b | **80%** | **14%** | 6% | **0,87** |
+| qwen3:8b | 77% | 18% | 6% | 1,15 |
+
+Mức đồng ý (cùng quyết định trên 1 tin): **4b ↔ 8b 90%** · rules ↔ 4b/8b ~75% · 1.7b ↔ các bên ~40–50%.
+
+Nhận xét:
+- **qwen3:1.7b không dùng được** — quá dè dặt, chuyển người gần nửa số tin (kể cả "Tư vấn bạt cuốn…").
+- **qwen3:4b là điểm cân bằng tốt nhất**: hiểu gần như 8b (trùng 90%), nhanh ngang 1.7b trên GPU, nhẹ bằng nửa 8b.
+- **LLM bắt được ý mà luật bỏ lọt**: "có giảm giá không", "dắt quá đê" (chê đắt), "nhận hàng đúng 2 hình này không",
+  "dài 6m có cuốn được không"; và hiểu câu trả lời ngắn ("Đúng rồi", "Chưa ạ", "Ko, mình đang xem").
+- **LLM cũng sai**: 8b tự trả lời "treo ngược lên trần được không", "kiểm hàng rồi thanh toán 300k đúng không"
+  (chính sách thanh toán — nguy hiểm); lại chuyển người câu dễ: "tính bao nhiêu 1m vuông", "Alo".
+- **Kiểm chứng chéo kích thước có ích**: các cảnh báo "LLM đọc khác regex" lộ ra lỗi thật của regex —
+  `cao3mx10m` (đọc ngược chiều), `ca0` (gõ 0 thay o), `3 m rưỡi`. Đã sửa trong phương pháp luật.
+- Chưa có **bộ nhãn chuẩn** → mới biết các phương pháp *khác nhau ở đâu*, chưa biết *% đúng* của từng bên.
+
+**Trên laptop (CPU i5, không GPU):** qwen3:1.7b 3–8 s/tin, máy lag; 4b sẽ chậm hơn nữa → laptop không hợp để
+chạy LLM cho mọi tin. Hướng tiếp: **Routing** — luật xử lý việc chắc chắn, chỉ gọi LLM khi luật không chắc.
 
 ## 5. Khi nào nên dùng
 

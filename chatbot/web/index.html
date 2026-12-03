@@ -46,7 +46,8 @@ select{font:inherit;color:var(--text);background:var(--panel);border:1px solid v
 .acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
 .acts button{font-size:12px;padding:5px 10px}
 .acts button.primary{background:var(--alert);border-color:var(--alert)}
-#goiYNote{display:none;font-size:12px;color:var(--warn)}
+textarea.draft{width:100%;min-height:72px;margin-top:4px;background:var(--panel)}
+.draft-warn{font-size:12px;color:var(--alert);margin-top:4px}
 .s{align-self:flex-end;background:var(--shop);border-radius:12px;padding:8px 12px;max-width:70%;white-space:pre-wrap}
 .s::before{content:"Shop: ";color:var(--muted);font-size:12px}
 .tag.alert{color:var(--alert);border-color:var(--alert)}
@@ -80,7 +81,6 @@ pre{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:
     <div class="head"><b id="title">Chọn hoặc thêm khách</b><span id="status" class="tag"></span></div>
     <div class="chat" id="chat"><div class="empty">Thêm tên khách bên trái, rồi dán tin khách nhắn vào ô bên dưới. Bot soạn sẵn câu trả lời — bấm <b>Copy</b> để gửi qua Messenger.</div></div>
     <div class="compose" id="compose">
-      <div id="goiYNote">✨ Câu nháp do AI gợi ý — CHƯA kiểm chứng. Đọc, sửa cho đúng rồi mới gửi khách và bấm “Shop trả lời”.</div>
       <textarea id="text" placeholder="Dán tin khách nhắn… (Enter = gửi, Shift+Enter = xuống dòng)"></textarea>
       <div class="row">
         <select id="engine" title="Phương pháp hiểu tin khách"></select>
@@ -135,11 +135,10 @@ async function open(name) {
   $("text").focus();
 }
 
-let canNguoi = null;
+const drafts = {};   // gợi ý AI đã soạn: "khách|tin chờ" → {text, canh_bao} (không soạn lại mỗi lần vẽ)
 function render(v) {
   const chat = $("chat");
-  canNguoi = v.can_nguoi;
-  let iChoCuoi = -1;  // khung "cần người" cuối cùng (đang chờ) mới có nút
+  let iChoCuoi = -1;  // khung "cần người" cuối cùng (đang chờ) mới có ô gợi ý + nút
   v.log.forEach((m, i) => { if (m.role === "bot" && m.text.some((t) => t.startsWith("⚠️ CẦN NGƯỜI"))) iChoCuoi = i; });
   if (!v.log.length) chat.innerHTML = '<div class="empty">Dán tin đầu tiên của khách vào ô bên dưới.</div>';
   else chat.innerHTML = v.log.map((m, i) => {
@@ -148,13 +147,21 @@ function render(v) {
     if (m.role === "shop") return `<div class="s">${esc(m.text)}</div>`;
     const tag = m.engine ? `<div class="eng">phương pháp: ${esc(m.engine)}</div>` : "";
     return `<div class="bot">${tag}${m.text.map((t) => {
-      if (ALERT_PREFIX.some((p) => t.startsWith(p)) || t.startsWith("✅")) {
-        const nut = (v.can_nguoi && i === iChoCuoi && t.startsWith("⚠️ CẦN NGƯỜI")) ? `<div class="acts">
-            <button class="primary" data-act="tu">✍️ Tự trả lời</button>
-            <button data-act="ai">✨ AI gợi ý câu trả lời</button>
-            <button data-act="boqua">Bỏ qua — bot chuyển nhầm</button></div>` : "";
-        return `<div class="b alert"><div class="t">${esc(t)}</div>${nut}</div>`;  // ghi chú nội bộ — không copy gửi khách
+      if (t.startsWith("⚠️ CẦN NGƯỜI") && v.can_nguoi && i === iChoCuoi) {
+        const ly_do = t.split("\n")[0];
+        return `<div class="b alert">
+          <div class="t"><b>${esc(ly_do)}</b></div>
+          <div class="hint" style="margin-top:8px">✨ Câu trả lời gợi ý — sửa trực tiếp trong ô, rồi bấm nút bên dưới:</div>
+          <textarea id="draft" class="draft" placeholder="⏳ AI đang soạn gợi ý…"></textarea>
+          <div id="draftWarn" class="draft-warn"></div>
+          <div class="acts">
+            <button class="primary" data-act="gui">✅ Copy & lưu là câu shop trả lời</button>
+            <button data-act="soanlai">✨ Soạn lại</button>
+            <button data-act="boqua">Bỏ qua — bot chuyển nhầm</button>
+          </div></div>`;
       }
+      if (ALERT_PREFIX.some((p) => t.startsWith(p)) || t.startsWith("✅"))
+        return `<div class="b alert"><div class="t">${esc(t)}</div></div>`;  // ghi chú nội bộ — không copy gửi khách
       const fixed = FIXED_PREFIX.some((p) => t.startsWith(p));
       return `<div class="b ${fixed ? "fixed" : ""}"><button class="cp">Copy</button><div class="t">${esc(t)}</div></div>`;
     }).join("")}</div>`;
@@ -163,43 +170,36 @@ function render(v) {
     navigator.clipboard.writeText(b.nextElementSibling.textContent);
     b.textContent = "✓"; setTimeout(() => b.textContent = "Copy", 1200);
   });
-  chat.querySelectorAll("[data-act]").forEach((b) => b.onclick = () => hanhDong(b.dataset.act, b));
+  chat.querySelectorAll("[data-act]").forEach((b) => b.onclick = () => hanhDong(b.dataset.act, b, v));
+  if (v.can_nguoi && $("draft")) napGoiY(v, false);
   chat.scrollTop = chat.scrollHeight;
-  if (!v.can_nguoi) $("goiYNote").style.display = "none";
-  $("sendK").textContent = v.can_nguoi ? "Tin khách" : "Tin khách ↵";
-  $("sendS").textContent = v.can_nguoi ? "Shop trả lời ↵" : "Shop trả lời";
-  $("sendS").classList.toggle("primary", !!v.can_nguoi);
-  $("sendK").classList.toggle("primary", !v.can_nguoi);
   const st = $("status");
   st.className = "tag"; st.textContent = "";
   if (v.cho) { st.textContent = "đang chờ: " + v.cho.replace("_", " "); st.className = "tag warn"; }
   if (v.can_nguoi) { st.textContent = "⚠️ cần người trả lời"; st.className = "tag alert"; }
-  $("compose").classList.toggle("waiting", !!v.can_nguoi);
-  $("text").placeholder = v.can_nguoi ? "Gõ câu bạn trả lời khách (Enter = gửi dạng Shop trả lời)… · Khách nhắn thêm thì bấm nút “Tin khách”"
-    : "Dán tin khách nhắn… (Enter = gửi, Shift+Enter = xuống dòng)";
   if (v.da_xac_nhan) { st.textContent = v.da_gui_sheet ? "đã lên sheet" : "đã xác nhận — bấm Gửi sheet"; st.className = "tag ok"; }
   renderInfo(v.don);
 }
 
-function renderInfo(d) {
-  if (!d) { $("info").innerHTML = ""; return; }
-  const p = d.payload;
-  const tams = d.tams.map((t, i) =>
-    `<div>${i + 1}. ${esc(t.loai || "<chưa chọn loại>")} ${t.ngang}×${t.cao}m${t.qty > 1 ? " ×" + t.qty : ""}${t.lon ? (t.chia === null ? " · chưa chọn chia" : t.chia ? " · chia 2 bộ" : " · nguyên 1 bộ") : ""}</div>`).join("") || '<div class="hint">—</div>';
-  $("info").innerHTML = `
-    <h2>Đơn hàng</h2>${tams}
-    <div class="kv" style="margin-top:8px">
-      <span>Tiền bạt</span><span>${money(p.tien_hang)}</span>
-      <span>Phụ kiện</span><span>${p.phu_kien} bộ</span>
-      <span>Ship</span><span>miễn phí</span>
-    </div>
-    <div class="big" style="margin-top:6px">${money(p.tong_tien)}</div>
-    <h2>Người nhận</h2>
-    <div class="kv"><span>Tên</span><span>${esc(p.ten) || "—"}</span><span>SĐT</span><span>${esc(p.sdt) || "—"}</span>
-      <span>Địa chỉ</span><span>${esc(p.dia_chi) || "—"}</span><span>Ghi chú</span><span>${esc(p.ghi_chu) || "—"}</span></div>
-    <h2>Còn thiếu</h2>
-    ${d.thieu.length ? `<div class="miss">${d.thieu.map(esc).join(" · ")}</div>` : '<div class="tag ok">Đủ — gửi sheet được</div>'}
-  `;
+async function napGoiY(v, lamLai) {
+  const key = v.khach + "|" + v.can_nguoi;
+  const hien = (d) => {
+    if (!$("draft")) return;
+    $("draft").value = d.text || "";
+    $("draft").placeholder = d.text ? "" : (d.loi || "Tự gõ câu trả lời…");
+    $("draftWarn").innerHTML = d.canh_bao ? `⚠️ ${esc(d.canh_bao)}` : (d.text ? "Gợi ý do AI soạn — chưa kiểm chứng, đọc kỹ trước khi gửi." : "");
+  };
+  if (drafts[key] && !lamLai) { if (drafts[key].text !== undefined) hien(drafts[key]); return; }
+  drafts[key] = {};
+  $("draft").value = ""; $("draft").placeholder = "⏳ AI đang soạn gợi ý… (5–15 giây, bạn cứ gõ luôn nếu muốn)";
+  try {
+    const r = await api("/api/goi_y", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ khach: v.khach }) });
+    drafts[key] = { text: r.goi_y, canh_bao: r.canh_bao };
+  } catch (e) {
+    drafts[key] = { text: "", loi: "AI không gợi ý được (" + e.message + ") — tự gõ câu trả lời…" };
+  }
+  if (cur === v.khach && $("draft") && !$("draft").value) hien(drafts[key]);  // không đè lên chữ bạn đang gõ
 }
 
 let dangGui = false;
@@ -210,14 +210,21 @@ async function send(role, text) {
   if (!text || dangGui) return;
   dangGui = true;
   if (tuO) $("text").value = "";                 // xoá ô ngay khi bấm gửi
+  if ($("chat").querySelector(".empty")) $("chat").innerHTML = "";
+  if (role === "khach" || role === "shop") {      // hiện ngay tin vừa gửi, không đợi bot
+    const b = document.createElement("div");
+    b.className = role === "khach" ? "k" : "s"; b.textContent = text;
+    $("chat").appendChild(b);
+  }
   const cho = document.createElement("div");      // báo đang xử lý (LLM mất vài giây)
-  cho.className = "cmd"; cho.textContent = "⏳ bot đang đọc tin… (" + $("engine").selectedOptions[0].text + ")";
+  cho.className = "cmd";
+  cho.textContent = role === "khach" ? "⏳ bot đang đọc tin… (" + $("engine").selectedOptions[0].text + ")" : "⏳ đang lưu…";
   $("chat").appendChild(cho); $("chat").scrollTop = $("chat").scrollHeight;
   document.querySelectorAll(".compose button").forEach((b) => b.disabled = true);
   try {
-  const v = await api("/api/msg", { method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ khach: cur, text, role, day: $("day").checked, engine: $("engine").value }) });
-  render(v); loadList();
+    const v = await api("/api/msg", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ khach: cur, text, role, day: $("day").checked, engine: $("engine").value }) });
+    render(v); loadList();
   } catch (e) {
     cho.textContent = "❌ lỗi: " + e.message;
     if (tuO) $("text").value = text;               // gửi lỗi → trả lại chữ để gửi lại
@@ -231,25 +238,18 @@ async function send(role, text) {
 $("sendK").onclick = () => send("khach");
 $("sendL").onclick = () => send("lenh");
 $("sendS").onclick = () => send("shop");
-$("text").addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(canNguoi ? "shop" : "khach"); }
+$("text").addEventListener("keydown", (e) => {   // ô dưới cùng luôn là TIN KHÁCH
+  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send("khach"); }
 });
 
-async function hanhDong(act, btn) {
-  if (act === "tu") { $("text").focus(); return; }
+async function hanhDong(act, btn, v) {
   if (act === "boqua") { send("bo_qua", "bỏ qua"); return; }
-  if (act === "ai") {
-    btn.disabled = true; btn.textContent = "⏳ AI đang soạn…";
-    try {
-      const r = await api("/api/goi_y", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ khach: cur }) });
-      $("text").value = r.goi_y; $("text").focus();
-      $("goiYNote").innerHTML = (r.canh_bao ? `<b style="color:var(--alert)">⚠️ ${esc(r.canh_bao)}</b><br>` : "")
-        + "✨ Câu nháp do AI gợi ý — CHƯA kiểm chứng. Đọc, sửa cho đúng rồi mới gửi khách và bấm “Shop trả lời”.";
-      $("goiYNote").style.display = "block";
-      btn.textContent = "✨ Soạn lại";
-    } catch (e) { btn.textContent = "❌ " + e.message; }
-    btn.disabled = false;
+  if (act === "soanlai") { napGoiY(v, true); return; }
+  if (act === "gui") {
+    const cau = ($("draft").value || "").trim();
+    if (!cau) { $("draft").focus(); return; }
+    try { await navigator.clipboard.writeText(cau); } catch (e) {}
+    send("shop", cau);   // lưu là câu shop trả lời (+ dạy bot nếu ô "Dạy bot" đang tick)
   }
 }
 document.querySelectorAll("[data-l]").forEach((b) => b.onclick = () => send("lenh", b.dataset.l));

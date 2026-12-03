@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 
 import requests
@@ -123,7 +124,10 @@ class LLMEngine:
             if h.kich_thuoc[0].so_tam > 1 and not ex.so_tam:
                 ex.so_tam = h.kich_thuoc[0].so_tam
             ex.llm_ghi_chu.append(f"kích thước do LLM đọc ({_fmt(llm_sizes)}), regex không đọc được — kiểm tra lại số")
-        elif llm_sizes and re_sizes and sorted(llm_sizes) != sorted(re_sizes):
+        elif llm_sizes and re_sizes and sorted(llm_sizes) != sorted(re_sizes) and not (
+                # chỉ đảo ngang/cao mà tin có ghi rõ "ngang"/"cao" → regex đọc theo nhãn là đúng, không cần cảnh báo
+                sorted(tuple(sorted(x)) for x in llm_sizes) == sorted(tuple(sorted(x)) for x in re_sizes)
+                and re.search(r"ngang|cao|rộng|dài|ngag|ngan", text.lower())):
             ex.llm_ghi_chu.append(f"LLM đọc kích thước {_fmt(llm_sizes)} khác regex {_fmt(re_sizes)} — đang dùng "
                                   f"số của regex, kiểm tra lại")
         return ex

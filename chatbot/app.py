@@ -21,7 +21,8 @@ for line in (ROOT / ".env").read_text().splitlines() if (ROOT / ".env").exists()
 
 from haiphat_core import rules as R  # noqa: E402
 from chatbot.engines import ENGINES, get_engine  # noqa: E402
-from chatbot.state import Session, lenh, shop_tra_loi, tra_loi_khach  # noqa: E402
+from chatbot.goi_y import goi_y  # noqa: E402
+from chatbot.state import Session, bo_qua_can_nguoi, lenh, shop_tra_loi, tra_loi_khach  # noqa: E402
 
 DB = ROOT / "data" / "sessions.json"
 _lock = threading.Lock()
@@ -116,6 +117,8 @@ def msg(m: Msg):
         s = SESSIONS.setdefault(name, Session())
         if m.role == "lenh":
             replies = lenh(s, m.text)
+        elif m.role == "bo_qua":
+            replies = bo_qua_can_nguoi(s)
         elif m.role == "shop":
             replies = shop_tra_loi(s, m.text, m.day, name)
         else:
@@ -125,6 +128,25 @@ def msg(m: Msg):
         SESSIONS[name] = SESSIONS.pop(name)  # đưa lên đầu danh sách
         _save()
         return {"replies": replies, **_view(name, s)}
+
+
+class GoiY(BaseModel):
+    khach: str
+
+
+@app.post("/api/goi_y")
+def api_goi_y(g: GoiY):
+    """✨ Nháp câu trả lời cho tin đang chờ người (LLM). Chỉ để nhân viên sửa, không tự gửi."""
+    s = SESSIONS.get(g.khach)
+    if not s or not s.can_nguoi:
+        raise HTTPException(400, "Không có tin nào đang chờ người trả lời")
+    try:
+        cau, canh_bao = goi_y(s.log, s.can_nguoi)
+        return {"goi_y": cau, "canh_bao": canh_bao}
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    except Exception as e:
+        raise HTTPException(503, f"LLM không chạy được ({type(e).__name__}) — kiểm tra Ollama")
 
 
 @app.delete("/api/session/{khach}")

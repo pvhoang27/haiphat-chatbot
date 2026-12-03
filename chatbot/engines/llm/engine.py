@@ -140,6 +140,9 @@ class LLMEngine:
             return None
         if cho in TRA_LOI_TU_DO and not ex.la_cau_hoi:
             return None  # khách đang trả lời tên/địa chỉ/ghi chú → không chặn, chỉ cảnh báo (canh_bao)
+        if _tra_loi_dung_cau_hoi(ex, cho):
+            ex.llm_bo_qua = True  # LLM chỉ thấy 1 tin lẻ ("xám") nên hiểu nhầm; tin đã trả lời đúng câu bot hỏi
+            return None
         return f"LLM: {h.ly_do}"
 
     def chan_sau(self, ex: Extracted, hieu_theo_ngu_canh: bool) -> str | None:
@@ -155,7 +158,7 @@ class LLMEngine:
             rb = self.rules.canh_bao(ex, tra_loi_tu_do)
             return "LLM không chạy (Ollama?) — đang dùng phương pháp luật" + (f"; {rb}" if rb else "")
         notes = list(getattr(ex, "llm_ghi_chu", []))
-        if h.can_nguoi:
+        if h.can_nguoi and not getattr(ex, "llm_bo_qua", False):
             notes.append(f"LLM cho rằng cần người xem: {h.ly_do}")
         return "; ".join(notes) or None
 
@@ -175,6 +178,16 @@ class LLMEngine:
         CACHE.parent.mkdir(parents=True, exist_ok=True)
         with CACHE.open("a") as f:
             f.write(json.dumps({"k": key, "v": self._cache[key]}, ensure_ascii=False) + "\n")
+
+
+def _tra_loi_dung_cau_hoi(ex: Extracted, cho: str | None) -> bool:
+    """Tin khách trả lời đúng câu bot đang chờ (theo regex) → coi như hiểu được."""
+    return bool(
+        (cho in ("loai", "xac_nhan_caro") and (ex.loai or ex.dong_y))
+        or (cho == "kich_thuoc" and (ex.sizes or ex.ngang is not None or ex.cao is not None))
+        or (cho == "chia" and (ex.chia is not None or ex.dong_y))
+        or (cho == "so_pk" and ex.phu_kien is not None)
+    ) and not ex.chu_de_can_nguoi
 
 
 def _fmt(sizes: list[tuple[float, float]]) -> str:

@@ -129,6 +129,13 @@ def shop_tra_loi(s: Session, text: str, day: bool = False, khach: str = "") -> l
     return out
 
 
+def bo_qua_can_nguoi(s: Session) -> list[str]:
+    """Bot chuyển người nhầm → xoá cờ, hội thoại chạy tiếp."""
+    s.can_nguoi = None
+    s.log.append({"role": "lenh", "text": "bỏ qua — bot chuyển người nhầm"})
+    return []
+
+
 def _dedup(msgs: list[str]) -> list[str]:
     seen, res = set(), []
     for m in msgs:

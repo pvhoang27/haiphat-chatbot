@@ -41,6 +41,8 @@ button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
 .b.fixed{background:var(--fixed);border:1px dashed var(--fixed-line)}
 .b.alert{background:var(--alert-bg);border:1px solid var(--alert);color:var(--text)}
 .b.alert .t{padding-right:0}
+select{font:inherit;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:7px 8px}
+.eng{font-size:11px;color:var(--muted);align-self:flex-end}
 .s{align-self:flex-end;background:var(--shop);border-radius:12px;padding:8px 12px;max-width:70%;white-space:pre-wrap}
 .s::before{content:"Shop: ";color:var(--muted);font-size:12px}
 .tag.alert{color:var(--alert);border-color:var(--alert)}
@@ -76,6 +78,7 @@ pre{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:
     <div class="compose" id="compose">
       <textarea id="text" placeholder="Dán tin khách nhắn… (Enter = gửi, Shift+Enter = xuống dòng)"></textarea>
       <div class="row">
+        <select id="engine" title="Phương pháp hiểu tin khách"></select>
         <button class="primary" id="sendK">Tin khách ↵</button>
         <button id="sendS" title="Ghi lại câu bạn đã tự trả lời khách">Shop trả lời</button>
         <label class="day" title="Lưu cặp câu hỏi – câu trả lời để lần sau bot gợi ý"><input type="checkbox" id="day" checked style="width:auto"> Dạy bot</label>
@@ -134,7 +137,8 @@ function render(v) {
     if (m.role === "khach") return `<div class="k">${esc(m.text)}</div>`;
     if (m.role === "lenh") return `<div class="cmd">lệnh: ${esc(m.text)}</div>`;
     if (m.role === "shop") return `<div class="s">${esc(m.text)}</div>`;
-    return `<div class="bot">${m.text.map((t) => {
+    const tag = m.engine ? `<div class="eng">phương pháp: ${esc(m.engine)}</div>` : "";
+    return `<div class="bot">${tag}${m.text.map((t) => {
       if (ALERT_PREFIX.some((p) => t.startsWith(p)) || t.startsWith("✅"))
         return `<div class="b alert"><div class="t">${esc(t)}</div></div>`;  // ghi chú nội bộ — không copy gửi khách
       const fixed = FIXED_PREFIX.some((p) => t.startsWith(p));
@@ -183,7 +187,7 @@ async function send(role, text) {
   if (!cur) { alert("Chọn hoặc thêm khách trước"); return; }
   if (!text) return;
   const v = await api("/api/msg", { method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ khach: cur, text, role, day: $("day").checked }) });
+    body: JSON.stringify({ khach: cur, text, role, day: $("day").checked, engine: $("engine").value }) });
   if (arguments.length < 2) $("text").value = "";
   render(v); loadList();
 }
@@ -198,6 +202,15 @@ function addK() { const n = $("newName").value.trim(); if (n) { $("newName").val
 $("addBtn").onclick = addK;
 $("newName").addEventListener("keydown", (e) => { if (e.key === "Enter") addK(); });
 
+async function loadEngines() {
+  const e = await api("/api/engines");
+  let chon = e.mac_dinh;
+  try { chon = localStorage.getItem("engine") || chon; } catch (x) {}
+  $("engine").innerHTML = e.ds.map((d) => `<option value="${esc(d.ten)}">${esc(d.mo_ta)}</option>`).join("");
+  $("engine").value = e.ds.some((d) => d.ten === chon) ? chon : e.mac_dinh;
+  $("engine").onchange = () => { try { localStorage.setItem("engine", $("engine").value); } catch (x) {} };
+}
+loadEngines();
 loadList().then(() => { if (cur) open(cur); });
 </script>
 </body>

@@ -20,10 +20,19 @@ for line in (ROOT / ".env").read_text().splitlines() if (ROOT / ".env").exists()
         os.environ.setdefault(k.strip(), v.strip())
 
 from haiphat_core import rules as R  # noqa: E402
+from chatbot.engines import ENGINES, get_engine  # noqa: E402
 from chatbot.state import Session, lenh, shop_tra_loi, tra_loi_khach  # noqa: E402
 
 DB = ROOT / "data" / "sessions.json"
 _lock = threading.Lock()
+_engines: dict = {}  # mỗi phương pháp tạo 1 lần, dùng lại (LLM nạp prompt + cache)
+
+
+def engine(name: str | None):
+    name = name or os.environ.get("CHATBOT_ENGINE", "rules")
+    if name not in _engines:
+        _engines[name] = get_engine(name)
+    return _engines[name]
 app = FastAPI(title="Trợ lý chốt đơn Hải Phát")
 
 
@@ -67,12 +76,21 @@ class Msg(BaseModel):
     khach: str
     text: str
     role: str = "khach"  # khach | lenh | shop
+    engine: str | None = None  # phương pháp hiểu tin: rules | llm … (None = theo .env)
     day: bool = False    # role=shop: lưu câu trả lời vào kho "bot đã học"
 
 
 @app.get("/")
 def index():
     return FileResponse(ROOT / "chatbot" / "web" / "index.html")
+
+
+@app.get("/api/engines")
+def engines():
+    mac_dinh = os.environ.get("CHATBOT_ENGINE", "rules")
+    mo_ta = {"rules": "Luật (nhanh, không cần AI)",
+             "llm": f"LLM {os.environ.get('OLLAMA_MODEL', 'qwen3:1.7b')} (chậm 3–8 giây/tin)"}
+    return {"mac_dinh": mac_dinh, "ds": [{"ten": k, "mo_ta": mo_ta.get(k, k)} for k in ENGINES]}
 
 
 @app.get("/api/sessions")
@@ -101,7 +119,9 @@ def msg(m: Msg):
         elif m.role == "shop":
             replies = shop_tra_loi(s, m.text, m.day, name)
         else:
-            replies = tra_loi_khach(s, m.text)
+            eng = engine(m.engine)
+            replies = tra_loi_khach(s, m.text, eng)
+            s.log[-1]["engine"] = eng.name  # ghi lại câu này do phương pháp nào tạo
         SESSIONS[name] = SESSIONS.pop(name)  # đưa lên đầu danh sách
         _save()
         return {"replies": replies, **_view(name, s)}

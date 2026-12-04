@@ -24,6 +24,7 @@ import os
 import random
 import re
 import threading
+import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Literal
@@ -98,13 +99,44 @@ def hoi(url: str, model: str, mau: dict) -> ChamDiem | None:
     return None
 
 
-def ap_dung(cau: str, c: ChamDiem) -> tuple[str, list[str]]:
-    """Xoá đúng các dòng LLM chỉ ra theo SỐ DÒNG (số ngoài phạm vi bị bỏ qua). Không sửa gì khác."""
+# DÒNG ĐƯỢC BẢO VỆ — câu chuẩn của shop (tin cố định bắt buộc, câu xin số đo / địa chỉ, giới thiệu giá, các dòng
+# báo giá / tóm tắt đơn). LLM chấm (qwen3:8b) hay xoá nhầm: lần chạy Kaggle 2026-12-03 xoá tin "do ống khó vận chuyển…"
+# 1.060 lần, "Em xin địa chỉ…" 494 lần, "Lưu ý: Tấm bạt chỉ may 1 lỗ…" 340 lần → model học KHÔNG gửi tin cố định.
+# Code giữ lại các dòng này dù LLM bảo xoá. So trên chữ bỏ dấu, chữ thường.
+BAO_VE = re.compile("|".join([
+    r"do ong kho van chuyen", r"tam bat chi may 1 lo", r"luu y: (bo phu kien|don)",
+    r"video huong dan lap dat", r"youtu\.be/",
+    r"em xin so do chieu ngang", r"em xin dia chi va so dien thoai", r"xin ten, so dien thoai",
+    r"bat cuon ben em 35", r"chot de em len don",
+    r"^[^a-z0-9]*(tong don|tong cong|tong|ten nguoi nhan|so lien he|dia chi|ship|phi ship|bo phu kien"
+    r"|\d+ bo phu kien|tien bat|dien tich|ghi chu)\s*:",
+    r"mien phi (ship|van chuyen)", r"giao hang (du kien )?(tu )?3",
+]))
+
+
+def bo_dau(s: str) -> str:
+    s = unicodedata.normalize("NFC", s).lower().replace("đ", "d")
+    return "".join(ch for ch in unicodedata.normalize("NFD", s) if unicodedata.category(ch) != "Mn")
+
+
+def duoc_bao_ve(line: str) -> bool:
+    return bool(BAO_VE.search(bo_dau(line.strip())))
+
+
+def ap_dung(cau: str, c: ChamDiem) -> tuple[str, list[str], list[str]]:
+    """Xoá đúng các dòng LLM chỉ ra theo SỐ DÒNG (số ngoài phạm vi bị bỏ qua), TRỪ dòng được bảo vệ.
+    Không sửa gì khác. → (câu còn lại, dòng đã xoá, dòng LLM bảo xoá nhưng được giữ lại)."""
     bo = set(c.dong_xoa)
-    giu, da_bo = [], []
+    giu, da_bo, khoi_phuc = [], [], []
     for i, line in enumerate(cau.split("\n"), 1):
-        (da_bo.append(line) if i in bo else giu.append(line))
-    return "\n".join(giu).strip(), da_bo
+        if i not in bo:
+            giu.append(line)
+        elif duoc_bao_ve(line):
+            giu.append(line)
+            khoi_phuc.append(line)
+        else:
+            da_bo.append(line)
+    return "\n".join(giu).strip(), da_bo, khoi_phuc
 
 
 def can_bang(maus: list[dict], toi_da: int) -> list[dict]:
@@ -129,6 +161,8 @@ def main() -> None:
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--diem-toi-thieu", type=int, default=3)
     ap.add_argument("--toi-da-nhom", type=int, default=150, help="cân bằng: tối đa N mẫu train mỗi nhóm (0 = không)")
+    ap.add_argument("--chi-cache", action="store_true",
+                    help="không gọi LLM: chỉ dùng kết quả đã chấm trong cache (áp lại luật xoá / cân bằng)")
     ap.add_argument("--max", type=int, default=0, help="chỉ chấm N mẫu đầu mỗi phần (thử nhanh)")
     args = ap.parse_args()
 
@@ -146,6 +180,8 @@ def main() -> None:
         k = hashlib.sha1((args.model + PROMPT + json.dumps(mau["messages"], ensure_ascii=False)).encode()).hexdigest()
         if k in cache:
             return ChamDiem.model_validate(cache[k])
+        if args.chi_cache:
+            return None
         c = hoi(args.url, args.model, mau)
         if c:
             with lock:
@@ -155,6 +191,7 @@ def main() -> None:
         return c
 
     bang, tk, nhom_tk = [], collections.Counter(), {}
+    dem_khoi_phuc = 0
     loi_dem = collections.Counter()
     for phan in ("train", "test"):
         maus = [json.loads(l) for l in (SRC / f"{phan}.jsonl").open() if l.strip()]
@@ -166,10 +203,11 @@ def main() -> None:
         for mau, c in zip(maus, kq):
             cau = mau["messages"][-1]["content"]
             if c is None:
-                quyet, sach, da_bo = "bỏ (LLM lỗi)", cau, []
+                quyet, sach, da_bo, khoi_phuc = "bỏ (LLM lỗi)", cau, [], []
             else:
                 loi_dem.update(c.loi)
-                sach, da_bo = ap_dung(cau, c)
+                sach, da_bo, khoi_phuc = ap_dung(cau, c)
+                dem_khoi_phuc += len(khoi_phuc)
                 ok = c.diem >= args.diem_toi_thieu and len(sach) >= 8
                 quyet = "giữ" if ok else "bỏ"
                 if ok:
@@ -179,7 +217,8 @@ def main() -> None:
                     giu_lai.append(m2)
             tk[(phan, quyet)] += 1
             bang.append([phan, mau["meta"].get("nhom", ""), quyet, c.diem if c else "", ", ".join(c.loi) if c else "",
-                         mau["messages"][-2]["content"], cau, " ⏎ ".join(da_bo), c.ly_do[:200] if c else ""])
+                         mau["messages"][-2]["content"], cau, " ⏎ ".join(da_bo), c.ly_do[:200] if c else "",
+                         " ⏎ ".join(khoi_phuc)])
         nhom_truoc = collections.Counter(m["meta"].get("nhom", "khac") for m in giu_lai)
         if phan == "train" and args.toi_da_nhom:
             giu_lai = can_bang(giu_lai, args.toi_da_nhom)
@@ -192,14 +231,15 @@ def main() -> None:
 
     with (OUT / "cham_diem.csv").open("w", newline="", encoding="utf-8-sig") as f:
         w = csv.writer(f)
-        w.writerow(["phan", "nhom", "quyet_dinh", "diem", "loi", "tin_khach", "cau_shop_goc", "dong_bi_xoa", "ly_do"])
+        w.writerow(["phan", "nhom", "quyet_dinh", "diem", "loi", "tin_khach", "cau_shop_goc", "dong_bi_xoa", "ly_do", "dong_bao_ve_giu_lai"])
         w.writerows(bang)
     diem_dem = collections.Counter(r[3] for r in bang if r[3] != "")
     lines = ["# Lọc dataset SFT bằng LLM", "", f"- Model chấm: **{args.model}** · giữ khi điểm ≥ {args.diem_toi_thieu}",
              *[f"- {p}: giữ **{tk[(p, 'giữ')]}**, bỏ {tk[(p, 'bỏ')]}, LLM lỗi {tk[(p, 'bỏ (LLM lỗi)')]}"
                for p in ("train", "test")], "",
              "| Điểm | Số mẫu |", "|---|---|", *[f"| {d} | {diem_dem[d]} |" for d in sorted(diem_dem)], "",
-             f"- Dòng bị LLM xoá: {sum(1 for r in bang if r[7])} mẫu có xoá dòng", "",
+             f"- Dòng bị LLM xoá: {sum(1 for r in bang if r[7])} mẫu có xoá dòng",
+             f"- Dòng LLM bảo xoá nhưng được BẢO VỆ (giữ lại): {dem_khoi_phuc}", "",
              "| Lỗi LLM bắt được | Số lần |", "|---|---|", *[f"| {k} | {v} |" for k, v in loi_dem.most_common()], "",
              f"## Cân bằng nhóm (train, tối đa {args.toi_da_nhom}/nhóm)", "",
              "| Nhóm | Sau lọc | Sau cân bằng | Test |", "|---|---|---|---|",

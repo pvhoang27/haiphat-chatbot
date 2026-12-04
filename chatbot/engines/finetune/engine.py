@@ -19,6 +19,7 @@ import requests
 from haiphat_core import templates as T  # chỉ dùng ký hiệu giao diện CAN_NGUOI
 
 MAX_TURNS = 6  # = data/build_sft.py MAX_TURNS
+MAX_TOKEN = 500  # câu shop dài nhất (báo giá + tin cố định) ~300 token; chặn model lặp mãi không dừng
 SYSTEM = ("Bạn là trợ lý tư vấn bán hàng của một xưởng bạt cuốn che nắng mưa. Xưng \"em\", gọi khách "
           "\"anh/chị\". Trả lời ngắn gọn, lịch sự, đúng thông tin. Câu nào không chắc thì hẹn kiểm tra lại, "
           "không tự bịa giá hay chính sách.")  # = data/build_sft.py SYSTEM (phải giống hệt lúc train)
@@ -26,6 +27,16 @@ SYSTEM = ("Bạn là trợ lý tư vấn bán hàng của một xưởng bạt c
 # Dữ liệu train có thẻ <ANH>/<VIDEO>… (chỗ shop gửi ảnh/video). Model học sinh ra thẻ → hiện cho nhân viên biết
 # cần gửi kèm ảnh; khi đưa lại vào ngữ cảnh thì đổi về thẻ gốc cho giống lúc train.
 THE = {"<ANH>": "📷 [gửi ảnh]", "<VIDEO>": "🎬 [gửi video]", "<AUDIO>": "🔊 [gửi ghi âm]", "<FILE>": "📎 [gửi file]"}
+
+
+def bo_dong_lap(text: str) -> str:
+    """Bỏ dòng giống hệt dòng ngay trước — đúng như bước dọn dữ liệu train (data/build_sft.py lam_dep).
+    Không bỏ thì câu lặp nằm lại trong lịch sử, lượt sau model bắt chước và lặp nặng hơn."""
+    ra: list[str] = []
+    for d in text.split("\n"):
+        if not ra or d.strip() != ra[-1].strip():
+            ra.append(d)
+    return "\n".join(ra)
 
 
 class FinetuneEngine:
@@ -65,10 +76,11 @@ class FinetuneEngine:
     def goi(self, log: list[dict]) -> str:
         r = requests.post(f"{self.url}/api/chat", timeout=300, json={
             "model": self.model, "messages": self._messages(log), "stream": False, "keep_alive": "30m",
-            "options": {"temperature": 0, "num_ctx": 4096}})
+            "options": {"temperature": 0, "num_ctx": 4096, "num_predict": MAX_TOKEN}})
         r.raise_for_status()
         text = r.json()["message"]["content"]
         text = text.split("</think>")[-1].strip()  # phòng khi model vẫn sinh khối suy nghĩ
+        text = bo_dong_lap(text)
         for goc, hien in THE.items():
             text = text.replace(goc, hien)
         return text

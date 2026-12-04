@@ -13,7 +13,7 @@ Chọn phương pháp: `CHATBOT_ENGINE=<tên>` trong `.env`.
 | 2 | [`llm/`](llm/) | **LLM thuần**: LLM tự hiểu + tự trả lời + tự tính tiền, không dùng luật | Có | 🔨 làm lại — chưa đo chính thức | |
 | 3 | [`routing/`](routing/) | **Routing**: câu dễ → luật (PP1), câu khó → LLM thuần (PP2), không trả lời được → người | Có | 🔨 đang làm | `v0.3-routing` |
 | 4 | [`rag/`](rag/) | **RAG**: tìm đoạn tài liệu shop liên quan (hybrid BM25 + embedding bge-m3, RRF) → LLM tự trả lời | Có | 🔨 xong code — chưa đo chính thức | `v0.4-rag` |
-| 5 | [`finetune/`](finetune/) | **Fine-tune** QLoRA Qwen3-1.7B trên hội thoại thật của shop (`data/build_sft.py` → `data/judge_sft.py` → `notebooks/04_finetune.ipynb`) | Có | 🔨 xong code — chờ train trên Kaggle | `v0.5-finetune` |
+| 5 | [`finetune/`](finetune/) | **Fine-tune** QLoRA Qwen3-1.7B trên hội thoại thật của shop (`data/build_sft.py` → `data/judge_sft.py` → `notebooks/04_finetune.ipynb`) | Có | ✅ train lần 1 (loss 2,88 → 0,24; đúng tổng tiền 21/42) | `v0.5-finetune` |
 
 ## So sánh kết quả
 

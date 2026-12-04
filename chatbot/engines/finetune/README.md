@@ -34,14 +34,27 @@ khách, lượt liền nhau cùng người gộp lại). Đầu ra là văn bả
 
 ## 4. Kết quả đo
 
-Notebook 04 ghi `ket_qua/chi_so.csv` (60 mẫu test, so model gốc vs model đã fine-tune):
+Lần train 04/12/2026 trên Kaggle T4: 450 mẫu × 3 epoch = 171 bước, **8,2 phút**. Chấm trên 60 mẫu test
+(chọn ngẫu nhiên, seed 42), so model gốc với model đã fine-tune (`ket_qua/chi_so.csv` của notebook):
 
 | Chỉ số | Ý nghĩa | Gốc | Fine-tune |
 |---|---|---|---|
-| giong_shop_tb | độ giống câu shop thật (0–1) | chưa chạy | |
-| tong_tien_khop_shop | báo đúng tổng tiền như shop | | |
-| co_tin_co_dinh_khi_shop_co | có tin cố định (ống, video, lưu ý lỗ) khi shop có | | |
-| test loss | | | |
+| loss test | càng thấp càng giống câu shop | 2,88 | **0,24** |
+| giong_shop_tb | độ giống câu shop thật (0–1) | 0,16 | **0,51** |
+| tong_tien_khop_shop | báo đúng tổng tiền như shop (câu shop có tổng tiền) | 0/42 | **21/42** |
+| co_tin_co_dinh_khi_shop_co | có tin cố định (ống, video, lưu ý lỗ) khi shop có | 0/38 | **28/38** |
+| độ dài trung bình | ký tự | 182 | 501 |
+
+Loss test giảm đều qua 3 epoch (2,88 → 0,36 → 0,26 → 0,24), chưa thấy học vẹt.
+
+**Đọc kết quả:** model đã học được **giọng và khuôn** của shop (báo giá đúng mẫu ✅💰🚚, tự gửi tin cố định,
+xin địa chỉ + SĐT, thông số bạt 0,20mm thay vì bịa). Nhưng **chưa tính tiền chắc chắn**. Trong 21 câu sai tổng tiền:
+- 11 câu **báo giá nhưng sai tiền**: sai nhiều nhất khi có 2 tấm, số lẻ (3,5 × 3,5; 6m6) hoặc kích thước lớn.
+  Model 1,7B "đoán" số theo mẫu đã thấy chứ không thật sự nhân.
+- 10 câu **không báo giá** trong khi shop có báo (thường shop báo lại giá trong lúc trả lời câu khác, vd "thanh toán thế nào?").
+- Có câu bịa thêm (vd "phí lắp đặt miễn phí"), và khi khách gửi địa chỉ + SĐT có lúc báo giá lại thay vì xác nhận đơn.
+
+Trên laptop (GGUF q4_k_m qua Ollama): **~19 s/tin** (RAG 50–90 s). Bản nén 4-bit có thể tính kém hơn bản chấm trên Kaggle.
 
 ## 5. Khi nào dùng
 

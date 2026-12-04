@@ -28,6 +28,7 @@ SO_LUOT_NGU_CANH = 16
 class LLMEngine:
     name = "llm"
     tu_tra_loi = True  # tự viết câu trả lời, không đi qua quy trình chốt đơn của code
+    think = False      # qwen3 "suy nghĩ" trước khi trả lời (chính xác hơn khi tính toán, chậm hơn nhiều)
 
     def __init__(self, model: str | None = None, url: str | None = None):
         self.model = model or os.environ.get("OLLAMA_MODEL", "qwen3:1.7b")
@@ -52,7 +53,7 @@ class LLMEngine:
     def goi(self, log: list[dict]) -> TraLoi:
         r = requests.post(f"{self.url}/api/chat", timeout=300, json={
             "model": self.model, "messages": self._messages(log), "format": self.schema,
-            "stream": False, "think": False, "keep_alive": "30m",
+            "stream": False, "think": self.think, "keep_alive": "30m",
             "options": {"temperature": 0, "num_ctx": 8192}})
         r.raise_for_status()
         return TraLoi.model_validate_json(r.json()["message"]["content"])

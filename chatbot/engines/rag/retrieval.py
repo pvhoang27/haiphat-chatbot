@@ -90,7 +90,13 @@ class TimKiem:
 
     def tim(self, cau: str, top_k: int = TOP_K) -> list[KetQua]:
         """Ngữ cảnh đưa vào prompt = mục cố định + các đoạn tìm được."""
-        return self.co_dinh + self.chi_tim(cau, top_k)
+        try:
+            return self.co_dinh + self.chi_tim(cau, top_k)
+        except Exception as e:  # tiến trình khác (vd server demo) vừa dựng lại chỉ mục → mở lại rồi tìm lại
+            if type(e).__name__ != "NotFoundError":
+                raise
+            self.__init__()
+            return self.co_dinh + self.chi_tim(cau, top_k)
 
     def chi_tim(self, cau: str, top_k: int = TOP_K, cach: str = "hybrid",
                 kem_tham_chieu: bool = True) -> list[KetQua]:

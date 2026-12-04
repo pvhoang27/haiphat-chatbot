@@ -97,6 +97,19 @@ Chi tiết từng câu: `data/ket_qua/rag_tim.csv`. Indexing 58 đoạn ~60–70
 - "cao 3 ngang 4 xám" (sau khi bot xin số đo) → hỏi lại số đo, **không tính tiền** ❌ dù prompt đã có mục Giá — 57 s.
   Lỗi giờ nằm ở model 1.7B (không làm theo được prompt dài), không còn ở phần tìm.
 
+**Sửa prompt lần 2** (tài liệu ở giữa, NHIỆM VỤ ở cuối prompt; khuôn báo giá dạng chỗ trống `[ngang] × [cao]`;
+bước Clean bỏ nhãn "TIN 1:" / "TIN 2:") — qwen3:1.7b, laptop, thinking tắt:
+
+| Tin khách | Kết quả | Thời gian |
+|---|---|---|
+| "chào bạn" | ✅ chào + xin số đo | 48 s |
+| "cao 3 ngang 4 xám" (sau khi bot xin số đo) | ✅ 660.000 đồng đúng + tin cố định | 76 s |
+| "ngang 7m cao 3m bạt xám" | ✅ tư vấn chia 2 bộ 3,5m, 1.215.000 đồng đúng + tin cố định | 87 s |
+| "có giảm giá không shop" | ❌ chép nguyên khuôn báo giá (còn chỗ trống) thay vì báo cần người | 85 s |
+
+Bản thử trước đó dùng khuôn có số thật (4m × 3m) → model chép nguyên ví dụ cho câu hỏi giảm giá. Thinking (`RAG_THINK=1`)
+giúp tính toán nhưng > 300 s/tin trên laptop → chỉ bật khi chạy GPU. Cần đo 4b/8b trên Kaggle để biết lỗi "giảm giá" còn không.
+
 **Trả lời (300 tin + nhãn, qwen3 4b/8b trên Kaggle):** chưa chạy → điền vào đây, đặt cạnh PP2.
 
 ## 5. Khi nào nên dùng

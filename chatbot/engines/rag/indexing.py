@@ -47,6 +47,7 @@ DICH_FIELD = [
     (re.compile(r"\bphi_ship\s*=\s*0\b"), "miễn ship"),
     (re.compile(r"\btong_tien\s*=\s*(\d+)"), r"tổng \1 đồng"),
     (re.compile(r"\s*\((?:khi )?(?:tôi|chủ shop) gõ “kl”\)"), ""),
+    (re.compile(r"\bTIN [12]: "), ""),  # nhãn đánh số tin cố định — model nhỏ chép cả nhãn vào tin gửi khách
 ]
 # Câu (hoặc 1 mắt trong chuỗi "A → B → C") còn nhắc thứ nội bộ → xoá (so trên chữ thường)
 CAU_NOI_BO = re.compile(

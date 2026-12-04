@@ -17,6 +17,7 @@ HITL khi LLM báo cần người / lỗi.
 """
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 from ..llm.engine import SO_LUOT_NGU_CANH, LLMEngine
@@ -49,6 +50,7 @@ class RAGEngine(LLMEngine):
         self.phuong_phap = (f"RAG {self.model}: tìm đoạn tài liệu shop liên quan (BM25 + embedding) "
                             "→ đưa vào prompt → LLM tự trả lời")
         self.prompt = nap_prompt_rag()
+        self.think = os.environ.get("RAG_THINK", "0") == "1"  # bật: RAG_THINK=1
         self.tim_kiem = TimKiem()
         self.doan_vua_tim: list = []  # để xem / chấm: lần gọi gần nhất đã lấy những mục nào
 
@@ -57,7 +59,8 @@ class RAGEngine(LLMEngine):
         self.doan_vua_tim = self.tim_kiem.tim(cau_tim(log[-SO_LUOT_NGU_CANH:]))
         tai_lieu = "\n\n".join(d.noi_dung for d in self.doan_vua_tim)
         msgs = super()._messages(log)
-        msgs[0] = {"role": "system", "content": f"{self.prompt}\n\n# ĐOẠN TÀI LIỆU NỘI BỘ\n{tai_lieu}"}
+        # tài liệu đặt GIỮA prompt, phần NHIỆM VỤ ở CUỐI (model nhỏ nhớ phần cuối tốt hơn khi prompt dài)
+        msgs[0] = {"role": "system", "content": self.prompt.replace("{TAI_LIEU}", tai_lieu)}
         return msgs
 
 

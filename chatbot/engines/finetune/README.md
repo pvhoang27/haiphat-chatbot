@@ -1,0 +1,50 @@
+# Phương pháp 5 — Fine-tune (QLoRA)
+
+## 1. Là gì
+
+Các phương pháp 2–4 **dạy bằng lời**: viết prompt / đưa tài liệu cho model đọc mỗi lần trả lời.
+Fine-tune **dạy bằng ví dụ**: cho model xem hàng trăm cặp *(hội thoại → câu shop đã trả lời thật)* và chỉnh
+trọng số để nó tự trả lời giống vậy. Sau khi train, kiến thức (giá, khuôn báo giá, tin cố định, giọng shop)
+nằm **trong model**, prompt chỉ còn 1 câu.
+
+- **LoRA**: không sửa cả model (1,7 tỷ tham số) mà chỉ thêm vài ma trận nhỏ (r = 16, ~1% tham số) rồi train phần đó.
+- **QLoRA**: model gốc nạp ở dạng 4-bit → vừa GPU T4 miễn phí của Kaggle.
+
+## 2. Áp vào Hải Phát thế nào
+
+| Bước | Ở đâu | Làm gì |
+|---|---|---|
+| 1. Tạo dữ liệu | `data/build_sft.py` | Hội thoại Messenger thật → mỗi câu shop trả lời = 1 mẫu (tối đa 6 lượt ngữ cảnh), bỏ tin tự động, che SĐT/tên/địa chỉ |
+| 2. Lọc dữ liệu | `data/judge_sft.py` (Kaggle, qwen3:8b chấm) | Bỏ dòng sai/lạc đề, **giữ nguyên tin cố định & ghi chú nội bộ**, giới hạn câu trùng, cân bằng nhóm → `data/sft_loc/` (train 450, test 198) |
+| 3. Train | `notebooks/04_finetune.ipynb` (Kaggle T4) | QLoRA trên `unsloth/Qwen3-1.7B`, 3 epoch, chỉ tính loss trên câu trả lời của shop; chấm **trước / sau** train trên 60 mẫu test |
+| 4. Xuất | cùng notebook | GGUF q4_k_m (~1,1 GB) + `Modelfile` |
+| 5. Chạy | `engine.py` | Ollama trên laptop: `ollama create haiphat-ft -f Modelfile` → chọn "5. Fine-tune" trên giao diện |
+
+Trong `engine.py`: system prompt và cách dựng ngữ cảnh **giống hệt lúc train** (6 lượt gần nhất, bắt đầu bằng tin
+khách, lượt liền nhau cùng người gộp lại). Đầu ra là văn bản thường. Thẻ `<ANH>` (shop gửi ảnh) hiện thành "📷 [gửi ảnh]".
+
+## 3. Ưu / nhược
+
+| Ưu | Nhược |
+|---|---|
+| Nói đúng giọng shop, đúng khuôn báo giá + tin cố định mà không cần prompt dài | Cần GPU để train (Kaggle), mỗi lần đổi giá/chính sách phải train lại |
+| Prompt ngắn → nhanh hơn PP2/PP4 trên laptop | Học cả cái sai trong dữ liệu; dữ liệu ít (450 mẫu), nhóm mỏng (giao hàng, loại bạt) |
+| Không cần tài liệu / chỉ mục | Không có "cần người" do model báo (dữ liệu không có ví dụ) → model hay trả lời cả câu nên hẹn |
+| | Model 1,7B tự nhân tiền vẫn có thể sai |
+
+## 4. Kết quả đo
+
+Notebook 04 ghi `ket_qua/chi_so.csv` (60 mẫu test, so model gốc vs model đã fine-tune):
+
+| Chỉ số | Ý nghĩa | Gốc | Fine-tune |
+|---|---|---|---|
+| giong_shop_tb | độ giống câu shop thật (0–1) | chưa chạy | |
+| tong_tien_khop_shop | báo đúng tổng tiền như shop | | |
+| co_tin_co_dinh_khi_shop_co | có tin cố định (ống, video, lưu ý lỗ) khi shop có | | |
+| test loss | | | |
+
+## 5. Khi nào dùng
+
+Khi câu trả lời của shop đã **ổn định** (giá, khuôn báo giá, tin cố định ít đổi) và có đủ hội thoại thật.
+Đổi chính sách thường xuyên → RAG (sửa tài liệu là xong). Nên kết hợp với lớp HITL: nhân viên duyệt câu
+trước khi gửi, câu sửa ("Dạy bot") thành dữ liệu cho lần train sau.

@@ -94,7 +94,8 @@ def engines():
     mo_ta = {"rules": "1. Luật (nhanh, không cần AI)",
              "llm": f"2. LLM thuần {m} (tự trả lời, chậm)",
              "routing": f"3. Routing: luật trước, câu khó → LLM thuần {m}",
-             "rag": f"4. RAG: tìm tài liệu shop → LLM {m} trả lời (chậm)"}
+             "rag": f"4. RAG: tìm tài liệu shop → LLM {m} trả lời (chậm)",
+             "finetune": f"5. Fine-tune: {os.environ.get('FT_MODEL', 'haiphat-ft')} (học từ hội thoại thật của shop)"}
     return {"mac_dinh": mac_dinh, "ds": [{"ten": k, "mo_ta": mo_ta.get(k, k)} for k in ENGINES]}
 
 

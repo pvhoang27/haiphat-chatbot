@@ -13,7 +13,7 @@ Chọn phương pháp: `CHATBOT_ENGINE=<tên>` trong `.env`.
 | 2 | [`llm/`](llm/) | **LLM thuần**: LLM tự hiểu + tự trả lời + tự tính tiền, không dùng luật | Có | 🔨 làm lại — chưa đo chính thức | |
 | 3 | [`routing/`](routing/) | **Routing**: câu dễ → luật (PP1), câu khó → LLM thuần (PP2), không trả lời được → người | Có | 🔨 đang làm | `v0.3-routing` |
 | 4 | [`rag/`](rag/) | **RAG**: tìm đoạn tài liệu shop liên quan (hybrid BM25 + embedding bge-m3, RRF) → LLM tự trả lời | Có | 🔨 xong code — chưa đo chính thức | `v0.4-rag` |
-| 5 | `finetune/` | **Fine-tune** QLoRA trên hội thoại thật của shop (dữ liệu: `data/build_sft.py` → `data/judge_sft.py`) | Có | ⏳ đang lọc dữ liệu | `v0.5-finetune` |
+| 5 | [`finetune/`](finetune/) | **Fine-tune** QLoRA Qwen3-1.7B trên hội thoại thật của shop (`data/build_sft.py` → `data/judge_sft.py` → `notebooks/04_finetune.ipynb`) | Có | 🔨 xong code — chờ train trên Kaggle | `v0.5-finetune` |
 
 ## So sánh kết quả
 
@@ -34,6 +34,7 @@ Lớp "cần người": **Recall** = bắt được bao nhiêu % câu thật s�
 | llm thuần | chưa đo | | | |
 | routing | chưa đo | | | |
 | rag | chưa đo | | | |
+| finetune | chưa đo | | | |
 
 > Kết quả LLM cũ (qwen3 1.7b/4b/8b, F1 0,16/0,65/0,61) là của bản **trộn luật** (LLM hiểu + luật kiểm chứng, tag `v0.2-llm`) — bản đó đã xoá vì không phải LLM thuần. Xem lại: `git checkout v0.2-llm`.
 

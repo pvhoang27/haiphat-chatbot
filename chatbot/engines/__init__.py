@@ -7,6 +7,7 @@ from __future__ import annotations
 import os
 
 from .base import Engine
+from .finetune import FinetuneEngine
 from .llm import LLMEngine
 from .rag import RAGEngine
 from .routing import RoutingEngine
@@ -17,6 +18,7 @@ ENGINES: dict[str, type] = {
     "llm": LLMEngine,       # phương pháp 2 — LLM thuần: LLM tự hiểu + tự trả lời, không dùng luật
     "routing": RoutingEngine,  # phương pháp 3 — Routing: luật trước, câu khó → LLM thuần
     "rag": RAGEngine,       # phương pháp 4 — RAG: tìm đoạn tài liệu shop liên quan → LLM tự trả lời
+    "finetune": FinetuneEngine,  # phương pháp 5 — Fine-tune: Qwen3-1.7B học từ hội thoại thật (QLoRA)
 }
 
 

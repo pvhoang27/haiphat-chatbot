@@ -139,6 +139,22 @@ def ap_dung(cau: str, c: ChamDiem) -> tuple[str, list[str], list[str]]:
     return "\n".join(giu).strip(), da_bo, khoi_phuc
 
 
+def gioi_han_trung(maus: list[dict], toi_da: int) -> list[dict]:
+    """Câu trả lời GIỐNG HỆT nhau giữ tối đa `toi_da` mẫu (ưu tiên điểm cao, rồi hội thoại chốt đơn).
+    Sau khi LLM xoá dòng thừa ("alo a"…), nhiều câu thành giống hệt — vd "Em xin địa chỉ…" 33 lần."""
+    rng = random.Random(42)
+    ds = maus[:]
+    rng.shuffle(ds)
+    ds.sort(key=lambda m: (-m["meta"]["diem"], not m["meta"]["chot_don"]))
+    dem, ra = collections.Counter(), []
+    for m in ds:
+        k = m["messages"][-1]["content"].strip()
+        dem[k] += 1
+        if dem[k] <= toi_da:
+            ra.append(m)
+    return ra
+
+
 def can_bang(maus: list[dict], toi_da: int) -> list[dict]:
     """Mỗi nhóm giữ tối đa `toi_da` mẫu: ưu tiên điểm cao, rồi mẫu từ hội thoại chốt đơn, còn lại ngẫu nhiên (cố định)."""
     rng = random.Random(42)
@@ -160,6 +176,7 @@ def main() -> None:
     ap.add_argument("--url", default=os.environ.get("OLLAMA_URL", "http://localhost:11434"))
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--diem-toi-thieu", type=int, default=3)
+    ap.add_argument("--toi-da-trung", type=int, default=10, help="câu trả lời giống hệt: tối đa N mẫu train (0 = không)")
     ap.add_argument("--toi-da-nhom", type=int, default=150, help="cân bằng: tối đa N mẫu train mỗi nhóm (0 = không)")
     ap.add_argument("--chi-cache", action="store_true",
                     help="không gọi LLM: chỉ dùng kết quả đã chấm trong cache (áp lại luật xoá / cân bằng)")
@@ -220,6 +237,10 @@ def main() -> None:
                          mau["messages"][-2]["content"], cau, " ⏎ ".join(da_bo), c.ly_do[:200] if c else "",
                          " ⏎ ".join(khoi_phuc)])
         nhom_truoc = collections.Counter(m["meta"].get("nhom", "khac") for m in giu_lai)
+        if phan == "train" and args.toi_da_trung:
+            truoc = len(giu_lai)
+            giu_lai = gioi_han_trung(giu_lai, args.toi_da_trung)
+            tk[("train", "bỏ vì trùng")] = truoc - len(giu_lai)
         if phan == "train" and args.toi_da_nhom:
             giu_lai = can_bang(giu_lai, args.toi_da_nhom)
         nhom_sau = collections.Counter(m["meta"].get("nhom", "khac") for m in giu_lai)
@@ -239,7 +260,8 @@ def main() -> None:
                for p in ("train", "test")], "",
              "| Điểm | Số mẫu |", "|---|---|", *[f"| {d} | {diem_dem[d]} |" for d in sorted(diem_dem)], "",
              f"- Dòng bị LLM xoá: {sum(1 for r in bang if r[7])} mẫu có xoá dòng",
-             f"- Dòng LLM bảo xoá nhưng được BẢO VỆ (giữ lại): {dem_khoi_phuc}", "",
+             f"- Dòng LLM bảo xoá nhưng được BẢO VỆ (giữ lại): {dem_khoi_phuc}",
+             f"- Train: bỏ {tk[('train', 'bỏ vì trùng')]} mẫu vì câu trả lời giống hệt quá {args.toi_da_trung} lần", "",
              "| Lỗi LLM bắt được | Số lần |", "|---|---|", *[f"| {k} | {v} |" for k, v in loi_dem.most_common()], "",
              f"## Cân bằng nhóm (train, tối đa {args.toi_da_nhom}/nhóm)", "",
              "| Nhóm | Sau lọc | Sau cân bằng | Test |", "|---|---|---|---|",

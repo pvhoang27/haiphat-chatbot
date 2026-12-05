@@ -14,7 +14,6 @@ Chọn phương pháp: `CHATBOT_ENGINE=<tên>` trong `.env`.
 | 3 | [`routing/`](routing/) | **Routing**: câu dễ → luật (PP1), câu khó → LLM thuần (PP2), không trả lời được → người | Có | 🔨 đang làm | `v0.3-routing` |
 | 4 | [`rag/`](rag/) | **RAG**: tìm đoạn tài liệu shop liên quan (hybrid BM25 + embedding bge-m3, RRF) → LLM tự trả lời | Có | 🔨 xong code — chưa đo chính thức | `v0.4-rag` |
 | 5 | [`finetune/`](finetune/) | **Fine-tune** QLoRA Qwen3-1.7B trên hội thoại thật của shop (`data/build_sft.py` → `data/judge_sft.py` → `notebooks/04_finetune.ipynb`) | Có | ✅ train lần 1 (loss 2,88 → 0,24; đúng tổng tiền 21/42) | `v0.5-finetune` |
-| 6 | [`agent/`](agent/) | **Agent** LangGraph (repo `haiphat-agent`): LLM tự gọi tool ghi đơn / báo giá / chuyển người, tiền do code tính | Có | 🔨 bước 1 — chưa đo | |
 
 ## So sánh kết quả
 
@@ -36,7 +35,6 @@ Lớp "cần người": **Recall** = bắt được bao nhiêu % câu thật s�
 | routing | chưa đo | | | |
 | rag | chưa đo | | | |
 | finetune | chưa đo | | | |
-| agent | chưa đo | | | |
 
 > Kết quả LLM cũ (qwen3 1.7b/4b/8b, F1 0,16/0,65/0,61) là của bản **trộn luật** (LLM hiểu + luật kiểm chứng, tag `v0.2-llm`) — bản đó đã xoá vì không phải LLM thuần. Xem lại: `git checkout v0.2-llm`.
 

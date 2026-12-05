@@ -21,12 +21,6 @@ ENGINES: dict[str, type] = {
     "finetune": FinetuneEngine,  # phương pháp 5 — Fine-tune: Qwen3-1.7B học từ hội thoại thật (QLoRA)
 }
 
-try:  # phương pháp 6 — Agent (LangGraph): cần cài repo haiphat-agent (uv pip install -e ../haiphat-agent)
-    from .agent import AgentEngine
-    ENGINES["agent"] = AgentEngine
-except ImportError:
-    pass
-
 
 def get_engine(name: str | None = None) -> Engine:
     name = name or os.environ.get("CHATBOT_ENGINE", "rules")
